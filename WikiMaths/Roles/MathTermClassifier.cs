@@ -1,0 +1,158 @@
+using System.Text.RegularExpressions;
+using WikiMaths.Models;
+
+namespace WikiMaths.Roles;
+
+public sealed partial class MathTermClassifier
+{
+    private static readonly string[] MathCategoryKeywords =
+    [
+        "mathematics", "mathematical", "algebra", "geometry", "geometric", "calculus",
+        "analysis", "number theory", "number_theory", "numbers", "prime", "group theory",
+        "group_theory", "ring theory", "ring_theory", "field theory", "field_theory",
+        "topology", "topological", "metric", "vector", "matrix", "matrices", "logic",
+        "set theory", "set_theory", "combinatorics", "graph theory", "graph_theory",
+        "probability", "statistics", "arithmetic", "trigonometry", "functions", "equations",
+        "theorems", "axioms", "manifolds", "category theory", "category_theory",
+        "numerical", "optimization", "operators", "linear", "measure theory", "measure_theory",
+        "order theory", "order_theory", "lattice", "polynomial", "differential", "integral",
+        "fourier", "homology", "cohomology", "tensor", "sheaf", "morphism", "functor",
+        "computability", "computational", "formal sciences", "formal_sciences",
+        "binary operations", "binary_operations", "algebraic structures", "algebraic_structures",
+        "integer sequences", "integer_sequences", "stochastic", "ergodic", "game theory",
+        "game_theory", "information theory", "information_theory", "coding theory", "coding_theory",
+        "polytopes", "polygons", "polyhedra", "conic", "symmetry", "fractals", "chaos",
+        "dynamical systems", "dynamical_systems", "knots", "braids", "homotopy", "cohomolog",
+        "representation theory", "representation_theory", "lie groups", "lie_groups", "galois"
+    ];
+
+    private static readonly string[] MathTitleDisambiguators =
+    [
+        "(mathematics)", "(algebra)", "(geometry)", "(topology)", "(logic)",
+        "(set theory)", "(number theory)", "(group theory)", "(linear algebra)",
+        "(probability)", "(statistics)", "(order theory)", "(category theory)",
+        "(ring theory)", "(graph theory)", "(calculus)", "(analysis)", "(arithmetic)"
+    ];
+
+    private static readonly HashSet<string> ExcludedNonMathTitles = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Renaissance", "Ancient Greece", "Ancient Egypt", "Babylonia", "Mesopotamia",
+        "Latin", "Ancient Greek", "Greek language", "English language", "French language",
+        "German language", "Arabic", "Sanskrit", "Europe", "Asia", "Africa", "China",
+        "India", "France", "Germany", "Italy", "England", "United States", "United Kingdom",
+        "Pseudoscience", "Astrology", "Numerology", "Physics", "Chemistry", "Biology",
+        "Economics", "Engineering", "Philosophy", "Computer science", "History",
+        "ISBN", "ISSN", "DOI", "OCLC", "JSTOR", "ArXiv", "CiteSeerX", "S2CID",
+        "Wayback Machine", "Wikipedia", "Encyclopædia Britannica", "Oxford English Dictionary",
+        "Natural science", "Social science", "Humanities", "Science", "Technology",
+        "18th century", "19th century", "20th century", "21st century", "Middle Ages"
+    };
+
+    /// <summary>
+    /// Pre-fetch title filter rejecting non-article namespaces, dates/centuries, meta lists, and non-math disambiguators.
+    /// </summary>
+    public bool IsCandidateTermTitle(string rawTitle)
+    {
+        if (string.IsNullOrWhiteSpace(rawTitle))
+        {
+            return false;
+        }
+
+        var title = MathTerm.NormalizeKey(rawTitle);
+        if (title.Length < 2 || WikipediaHtmlParser.IsNonArticleNamespace(title))
+        {
+            return false;
+        }
+
+        if (ExcludedNonMathTitles.Contains(title))
+        {
+            return false;
+        }
+
+        if (title.StartsWith("List of ", StringComparison.OrdinalIgnoreCase) ||
+            title.StartsWith("History of ", StringComparison.OrdinalIgnoreCase) ||
+            title.StartsWith("Outline of ", StringComparison.OrdinalIgnoreCase) ||
+            title.StartsWith("Glossary of ", StringComparison.OrdinalIgnoreCase) ||
+            title.StartsWith("Timeline of ", StringComparison.OrdinalIgnoreCase) ||
+            title.StartsWith("Index of ", StringComparison.OrdinalIgnoreCase) ||
+            title.StartsWith("Category:", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        // Filter years, centuries, decades
+        if (YearOrCenturyRegex().IsMatch(title))
+        {
+            return false;
+        }
+
+        // Filter non-math disambiguators like "(film)", "(band)", "(person)", "(city)"
+        if (NonMathDisambiguatorRegex().IsMatch(title))
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    public bool IsMathematicalPage(WikipediaPageContent page)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+
+        var normalizedTitle = MathTerm.NormalizeKey(page.Title);
+        if (ExcludedNonMathTitles.Contains(normalizedTitle))
+        {
+            return false;
+        }
+
+        // Reject biographies (Living people, births, deaths, mathematicians biographies)
+        foreach (var cat in page.Categories)
+        {
+            var c = cat.Replace('_', ' ');
+            if (c.Contains("births", StringComparison.OrdinalIgnoreCase) ||
+                c.Contains("deaths", StringComparison.OrdinalIgnoreCase) ||
+                c.Contains("Living people", StringComparison.OrdinalIgnoreCase) ||
+                c.Contains("mathematicians", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+
+        foreach (var disambig in MathTitleDisambiguators)
+        {
+            if (normalizedTitle.Contains(disambig, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        // Check categories for mathematical domains
+        foreach (var cat in page.Categories)
+        {
+            var c = cat.Replace('_', ' ');
+            foreach (var kw in MathCategoryKeywords)
+            {
+                if (c.Contains(kw, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+        }
+
+        // Fallback: inspect lead text for explicit mathematical framing ("In mathematics, ...", etc.)
+        var leadHtml = WikipediaHtmlParser.ExtractLeadHtml(page.HtmlContent, page.Sections);
+        var leadText = WikipediaHtmlParser.ConvertFragment(leadHtml).PlainText;
+        var opening = leadText.Length > 400 ? leadText[..400] : leadText;
+
+        return MathLeadOpeningRegex().IsMatch(opening);
+    }
+
+    [GeneratedRegex(@"^(\d{1,4}\s*(BC|BCE|AD|CE)?|\d{4}s|\d{1,2}(st|nd|rd|th)\s+century(\s+BC)?)$", RegexOptions.IgnoreCase)]
+    private static partial Regex YearOrCenturyRegex();
+
+    [GeneratedRegex(@"\((film|song|album|band|novel|book|video game|TV series|television|comics|city|town|village|country|river|company|organization|sport|animal|plant|person|surname|given name|language|mythology|religion|history|biology|chemistry|medicine|anatomy|law|music|disambiguation)\)$", RegexOptions.IgnoreCase)]
+    private static partial Regex NonMathDisambiguatorRegex();
+
+    [GeneratedRegex(@"\bIn\s+(mathematics|algebra|abstract algebra|linear algebra|geometry|euclidean geometry|differential geometry|algebraic geometry|topology|general topology|algebraic topology|number theory|calculus|mathematical analysis|real analysis|complex analysis|functional analysis|set theory|mathematical logic|logic|combinatorics|graph theory|probability theory|probability|statistics|order theory|category theory|group theory|ring theory|field theory|arithmetic|trigonometry|measure theory|numerical analysis)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex MathLeadOpeningRegex();
+}

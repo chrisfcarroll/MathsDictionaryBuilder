@@ -1,0 +1,26 @@
+{
+  "wikipedia": {
+    "baseUrl": "https://en.wikipedia.org/w/api.php",
+    "username": null,
+    "userAgent": "WikiMaths/1.0 (+https://github.com/local/WikiMaths; registered low-use mathematical dictionary builder)",
+    "minRequestIntervalMs": 1000,
+    "maxConcurrentRequests": 1
+  },
+  "storage": {
+    "database1Directory": "data",
+    "database2Directory": "data2",
+    "databaseFileName": "wikimaths.db"
+  },
+  "seeds": [
+    {
+      "pageTitle": "Mathematics",
+      "sectionAnchor": "Areas_of_mathematics",
+      "kind": "AreaList"
+    }
+  ],
+  "logging": {
+    "defaultLevel": "Warning",
+    "logFilePath": "logs/wikimaths-.log",
+    "retainedFileCountLimit": 14
+  }
+}

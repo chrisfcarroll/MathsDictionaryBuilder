@@ -1,0 +1,13 @@
+bin/
+obj/
+data/
+data2/
+logs/
+*.db
+*.db-shm
+*.db-wal
+*.log
+.vs/
+.idea/
+*.user
+TestResults/

@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="WikiMaths/WikiMaths.csproj" />
+  <Project Path="WikiMaths.Cli/WikiMaths.Cli.csproj" />
+  <Project Path="WikiMaths.Tests/WikiMaths.Tests.csproj" />
+</Solution>
