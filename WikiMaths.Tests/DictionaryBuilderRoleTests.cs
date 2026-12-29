@@ -26,7 +26,7 @@ public sealed class DictionaryBuilderRoleTests
         await using var store = new InMemorySqliteDictionaryAdapter(logger);
         var rateLimiter = new RecordingRateLimiter();
         var observer = new CapturingProgressObserver();
-        var classifier = new MathTermClassifier();
+        var classifier = new MathsTermClassifier();
 
         IDictionaryBuilder builder = new DictionaryBuilderRole(
             fakeWiki,
@@ -34,8 +34,8 @@ public sealed class DictionaryBuilderRoleTests
             rateLimiter,
             observer,
             new FakePageClassifier(),
-            new MathAreaExtractor(classifier),
-            new MathTermExtractor(classifier),
+            new MathsAreaExtractor(classifier),
+            new MathsTermExtractor(classifier),
             new DomainEntityExtractor(classifier),
             logger);
 
@@ -86,9 +86,8 @@ public sealed class DictionaryBuilderRoleTests
             .CreateLogger();
 
         await using var store = new InMemorySqliteDictionaryAdapter(logger);
-        var classifier = new MathTermClassifier();
+        var classifier = new MathsTermClassifier();
 
-        // First run: seed directly with Group, Vector space, Metric space; cancel right after 2nd term slot!
         using var cts = new CancellationTokenSource();
         var firstLimiter = new RecordingRateLimiter(onSlotAcquired: count =>
         {
@@ -105,8 +104,8 @@ public sealed class DictionaryBuilderRoleTests
             firstLimiter,
             firstObserver,
             new FakePageClassifier(),
-            new MathAreaExtractor(classifier),
-            new MathTermExtractor(classifier),
+            new MathsAreaExtractor(classifier),
+            new MathsTermExtractor(classifier),
             new DomainEntityExtractor(classifier),
             logger);
 
@@ -137,8 +136,8 @@ public sealed class DictionaryBuilderRoleTests
             secondLimiter,
             secondObserver,
             new FakePageClassifier(),
-            new MathAreaExtractor(classifier),
-            new MathTermExtractor(classifier),
+            new MathsAreaExtractor(classifier),
+            new MathsTermExtractor(classifier),
             new DomainEntityExtractor(classifier),
             logger);
 
@@ -176,15 +175,15 @@ public sealed class DictionaryBuilderRoleTests
         logger.Information("This non-lifecycle informational message should be filtered out.");
 
         await using var store = new InMemorySqliteDictionaryAdapter(logger);
-        var classifier = new MathTermClassifier();
+        var classifier = new MathsTermClassifier();
         var builder = new DictionaryBuilderRole(
             fakeWiki,
             store,
             new RecordingRateLimiter(),
             new CapturingProgressObserver(),
             new FakePageClassifier(),
-            new MathAreaExtractor(classifier),
-            new MathTermExtractor(classifier),
+            new MathsAreaExtractor(classifier),
+            new MathsTermExtractor(classifier),
             new DomainEntityExtractor(classifier),
             logger);
 

@@ -2,25 +2,37 @@ namespace WikiMaths.Models;
 
 public enum PageKind
 {
-    MathObject = 0,
-    MathOperation = 1,
-    MathProperty = 2,
-    MathRelationship = 3,
-    MathTheorem = 4,
-    Area = 5,
-    Person = 6,
-    Publication = 7,
-    OtherTopic = 8,
-    Irrelevancy = 9
+    InformalMathsObject = 0,
+    DefinedMathsObject = 1,
+    MathsStructure = 2,
+    MathsOperation = 3,
+    MathsProperty = 4,
+    MathsRelationship = 5,
+    MathsTheorem = 6,
+    Area = 7,
+    Person = 8,
+    Publication = 9,
+    OtherTopic = 10,
+    Irrelevancy = 11
 }
 
 public enum TermKind
 {
-    Object = 0,
-    Operation = 1,
-    Property = 2,
-    Relationship = 3,
-    Theorem = 4
+    InformalObject = 0,
+    DefinedObject = 1,
+    Structure = 2,
+    Operation = 3,
+    Property = 4,
+    Relationship = 5,
+    Theorem = 6
+}
+
+public enum DefinitionForm
+{
+    InformalOnly = 0,
+    Formal = 1,
+    Axiomatised = 2,
+    FormalAndAxiomatised = 3
 }
 
 public sealed record PageClassification(
@@ -29,20 +41,24 @@ public sealed record PageClassification(
     string ClassifierName,
     string? Reason = null)
 {
-    public bool IsMathTerm => Kind is
-        PageKind.MathObject or
-        PageKind.MathOperation or
-        PageKind.MathProperty or
-        PageKind.MathRelationship or
-        PageKind.MathTheorem;
+    public bool IsMathsTerm => Kind is
+        PageKind.InformalMathsObject or
+        PageKind.DefinedMathsObject or
+        PageKind.MathsStructure or
+        PageKind.MathsOperation or
+        PageKind.MathsProperty or
+        PageKind.MathsRelationship or
+        PageKind.MathsTheorem;
 
     public TermKind ToTermKind() => Kind switch
     {
-        PageKind.MathObject => TermKind.Object,
-        PageKind.MathOperation => TermKind.Operation,
-        PageKind.MathProperty => TermKind.Property,
-        PageKind.MathRelationship => TermKind.Relationship,
-        PageKind.MathTheorem => TermKind.Theorem,
+        PageKind.InformalMathsObject => TermKind.InformalObject,
+        PageKind.DefinedMathsObject => TermKind.DefinedObject,
+        PageKind.MathsStructure => TermKind.Structure,
+        PageKind.MathsOperation => TermKind.Operation,
+        PageKind.MathsProperty => TermKind.Property,
+        PageKind.MathsRelationship => TermKind.Relationship,
+        PageKind.MathsTheorem => TermKind.Theorem,
         _ => throw new InvalidOperationException($"PageKind '{Kind}' is not a mathematical term.")
     };
 }

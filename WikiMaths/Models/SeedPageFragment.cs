@@ -16,8 +16,8 @@ public sealed record SeedPageFragment(
         new("Mathematics", "Areas_of_mathematics", SeedKind.AreaList);
 
     public string FragmentKey => string.IsNullOrWhiteSpace(SectionAnchor)
-        ? MathTerm.NormalizeKey(PageTitle)
-        : $"{MathTerm.NormalizeKey(PageTitle)}#{SectionAnchor}";
+        ? MathsTerm.NormalizeKey(PageTitle)
+        : $"{MathsTerm.NormalizeKey(PageTitle)}#{SectionAnchor}";
 
     public static SeedPageFragment Parse(string input, SeedKind defaultKind = SeedKind.AreaList)
     {
@@ -48,7 +48,7 @@ public sealed record SeedPageFragment(
             page = trimmed;
         }
 
-        var normalizedPage = MathTerm.NormalizeKey(page);
+        var normalizedPage = MathsTerm.NormalizeKey(page);
         return new SeedPageFragment(normalizedPage, anchor, defaultKind);
     }
 }

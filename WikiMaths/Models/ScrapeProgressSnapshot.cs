@@ -18,7 +18,7 @@ public sealed record DictionaryBuildSummary(
     int AreasCovered,
     int TermsCovered,
     int PendingTermsRemaining,
-    int SkippedNonMathCount,
+    int SkippedNonMathsCount,
     bool WasResumed,
     bool WasCancelled,
     TimeSpan Elapsed,

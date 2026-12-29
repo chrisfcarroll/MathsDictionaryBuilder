@@ -4,34 +4,33 @@ A .NET 10 (NativeAOT-compatible) hexagonal application that incrementally builds
 
 ## Domain Taxonomy
 
-- **`MathTerm`** (abstract) subclassed into:
-  - `MathObject` — mathematical nouns (set, number, integer, group, ring, field, vector space, manifold)
-  - `MathOperation` — operations, functions, operators, transforms, algorithms (binary operation, addition, Fourier transform)
-  - `MathProperty` — mathematical adjectives / unary predicates (associative, open, closed, continuous, compact)
-  - `MathRelationship` — relations mapping objects to truth values (equality, partial order, equivalence relation, isomorphism)
-  - `MathTheorem` — statements about mathematical terms (theorems, lemmas, conjectures, identities, inequalities, named proofs)
-- **`MathArea`** — branches and subfields of mathematics (number theory, algebraic geometry, category theory)
-- **`MathPerson`** — mathematicians, recording links to related mathematical domain objects (`math_people` + `person_relations`)
-- **`MathPublication`** — mathematical books, treatises, and journals
-- **`OtherMathTopic`** — historical, philosophical, or general math topics (halts recursion by default; configurable via `crawl.recurseIntoOtherTopics`)
-- **`IrrelevantPage`** — non-mathematical pages (halts recursion and is persisted in `irrelevancies` so it is never retrieved again)
+- **`MathsTerm`** (abstract; stores both `InformalDefinition` and `FormalDefinition` in plain text and hyperlinked Markdown, plus `DefinitionForm`: `InformalOnly`, `Formal`, `Axiomatised`, `FormalAndAxiomatised`) subclassed into:
+  - `InformalMathsObject` — umbrella or primitive concepts with informal definitions only (e.g. *Number*, *Quantity*, *Shape*, *Number line*, *Axiom*, *Theorem*, *Mathematical proof*)
+  - `DefinedMathsObject` — formally constructed objects (e.g. *Prime number*, *Integer*, *Rational number*, *Diophantine equation*, *Graph of a function*, *Scheme*)
+  - `MathsStructure` — axiomatised structures and axiom systems (e.g. *Group*, *Ring*, *Field*, *Vector space*, *Metric space*, *Natural number*, *Real number*, *Peano axioms*, *ZFC*, *Euclid's axioms*)
+  - `MathsOperation` — operations, functions, operators, transforms, algorithms (*Binary operation*, *Addition*, *Fourier transform*)
+  - `MathsProperty` — mathematical adjectives / unary predicates (*Associative property*, *Continuous*, *Compact*, *Open*)
+  - `MathsRelationship` — relations mapping objects to truth values (*Equivalence relation*, *Partial order*, *Equality*, *Isomorphism*, *Implicit function*)
+  - `MathsTheorem` — named theorems, lemmas, conjectures, identities, inequalities, and named proofs (*Fermat's Last Theorem*, *Goldbach's conjecture*, *Wiles's proof of Fermat's Last Theorem*)
+- **`MathsArea`** — branches and subfields of mathematics (*Number theory*, *Algebraic geometry*, *Category theory*)
+- **`MathsPerson`** — mathematicians, recording links to related domain entities (`maths_people` + `person_relations`)
+- **`MathsPublication`** — mathematical books, treatises, and journals (*Euclid's Elements*)
+- **`OtherMathsTopic`** — historical, philosophical, or general maths topics (halts recursion by default; configurable via `crawl.recurseIntoOtherTopics`)
+- **`IrrelevantPage`** — non-mathematical pages (halts recursion and persists to `irrelevancies` so it is never retrieved again)
+
+## Classifier Sizing & WebAssembly Notes
+
+| Provider | Model | Disk Size | Runtime RAM | Browser WASM |
+|---|---|---|---|---|
+| `Heuristic` (default) | Built-in deterministic rules | 0 MB | ~30–50 MB | Runs directly in Blazor WASM |
+| `OnnxGliClass` | `knowledgator/gliclass-modern-base-v2.0-init` (INT4 / INT8) | 97 MB / 153 MB | ~250–550 MB | Fits WASM memory via `onnxruntime-web` (JS interop from Blazor WASM) |
+| `LocalLlm` | e.g. `qwen2.5:7b` (Q4_K_M) via Ollama / `llama-server` | ~4.7 GB | ~5.5–7 GB | Too large for CPU WASM; call over HTTP or use 1.5B–3B INT4 on WebGPU |
 
 ## Structure (`WikiMaths.slnx`)
 
-- **`WikiMaths/`** — Domain models (`Models/`), hexagonal ports (`Ports/Primary/`, `Ports/Secondary/`), responsible roles (`Roles/`), and secondary adapters under `ExternalRequiredAdapters/`:
-  - `ExternalRequiredAdapters/Classification/` — Pluggable `IPageClassifier` adapters:
-    - `OnnxGliClassPageClassifierAdapter` + `HuggingFaceBpeTokenizer` (`Microsoft.ML.OnnxRuntime` in-process zero-shot classification with HuggingFace GLiClass ONNX models such as `knowledgator/gliclass-modern-base-v2.0-init`)
-    - `LocalLlmHttpPageClassifierAdapter` (pure managed AOT HTTP client for local OpenAI-compatible servers: Ollama, `llama.cpp` `llama-server`, LM Studio, vLLM — supports any <= 16GB local model)
-    - `HeuristicPageClassifierAdapter` & `FallbackPageClassifierAdapter` (deterministic zero-dependency classifier and resilience fallback)
-  - `ExternalRequiredAdapters/Wikipedia/` — MediaWiki Action API client (AOT-safe source-generated JSON, login/BotPassword auth, registered low-use rate limiter, HTTP 429 `Retry-After` handling).
-  - `ExternalRequiredAdapters/Sqlite/` — Direct `Microsoft.Data.Sqlite` persistence replicating writes to two separate SQLite databases (defaults: `{Pwd}/data/wikimaths.db` and `{Pwd}/data2/wikimaths.db`).
-  - `ExternalRequiredAdapters/Logging/` — Serilog rolling flat file setup defaulting to `Warning` while recording lifecycle start/restart/stop events and full structured context on warnings and errors.
+- **`WikiMaths/`** — Domain models (`Models/`), ports (`Ports/Primary/`, `Ports/Secondary/`), responsible roles (`Roles/`), and secondary adapters under `ExternalRequiredAdapters/` (`Classification/`, `Wikipedia/`, `Sqlite/`, `Logging/`).
 - **`WikiMaths.Cli/`** — Primary CLI adapter: zero-reflection argument parsing, strict config validation rejecting plaintext passwords, masked password input, max-5-line modern ANSI console display (or `--stdout`), and `Ctrl-C` bookmark persistence leaving the final console output visible with a blank line underneath.
-- **`WikiMaths.Tests/`** — Primary test adapter with matching test adapters (`TestAdapters/`), 17 real scraped Wikipedia page fixtures (`Fixtures/`), unit tests, and budgeted live integration tests (`<= 20` Wikipedia API calls total).
-
-## Logging Sink Audit (`Serilog.Sinks.SQLite`)
-
-Audited `Serilog.Sinks.SQLite` v7.0.0 ([commit `c426948`](https://github.com/saleem-mirza/serilog-sinks-sqlite/commit/c42694873f9328915b04b6b0f7bb9bd3800faaae)): source review found no trojans or phone-homes, but rolling flat file (`Serilog.Sinks.File` 8.0.0) is used instead because the published NuGet binary lacks reproducible-build provenance and `LogEventExtensions.Json` uses reflection-based `JsonSerializer.Serialize`, which fails under .NET 10 NativeAOT.
+- **`WikiMaths.Tests/`** — Primary test adapter with matching test adapters (`TestAdapters/`), 21 real scraped Wikipedia page fixtures (`Fixtures/`), unit tests, and budgeted live integration tests (`<= 20` Wikipedia API calls total).
 
 ## Usage
 
@@ -39,15 +38,7 @@ Audited `Serilog.Sinks.SQLite` v7.0.0 ([commit `c426948`](https://github.com/sal
 dotnet build WikiMaths.slnx
 dotnet test WikiMaths.slnx
 
-# Run with default Heuristic classifier
 dotnet run --project WikiMaths.Cli -- --max-terms 25
-
-# Run with local Ollama / llama-server LLM (<= 16GB)
 dotnet run --project WikiMaths.Cli -- --classifier LocalLlm --llm-endpoint http://localhost:11434/v1/chat/completions --llm-model qwen2.5:7b
-
-# Run with in-process ONNX GLiClass zero-shot classifier
 dotnet run --project WikiMaths.Cli -- --classifier OnnxGliClass --onnx-model models/gliclass-modern-base-v2.0-init/model-int8-quantized.onnx
-
-# NativeAOT publish (requires a platform C/C++ linker)
-dotnet publish WikiMaths.Cli -c Release
 ```

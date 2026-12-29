@@ -378,10 +378,10 @@ public static partial class WikipediaHtmlParser
         }
 
         // Prefer the href target (stable page title) normalized to spaces, or titleAttr when valid
-        targetTitle = MathTerm.NormalizeKey(decoded);
+        targetTitle = MathsTerm.NormalizeKey(decoded);
         if (string.IsNullOrWhiteSpace(targetTitle) && !string.IsNullOrWhiteSpace(titleAttr))
         {
-            targetTitle = MathTerm.NormalizeKey(titleAttr);
+            targetTitle = MathsTerm.NormalizeKey(titleAttr);
         }
 
         if (string.IsNullOrWhiteSpace(targetTitle))
@@ -389,7 +389,7 @@ public static partial class WikipediaHtmlParser
             return false;
         }
 
-        canonicalUrl = MathTerm.BuildWikipediaUrl(targetTitle);
+        canonicalUrl = MathsTerm.BuildWikipediaUrl(targetTitle);
         return true;
     }
 

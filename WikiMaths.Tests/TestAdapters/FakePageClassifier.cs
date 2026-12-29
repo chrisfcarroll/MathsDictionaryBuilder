@@ -8,14 +8,14 @@ namespace WikiMaths.Tests.TestAdapters;
 public sealed class FakePageClassifier : IPageClassifier
 {
     private readonly Dictionary<string, PageClassification> _overrides = new(StringComparer.OrdinalIgnoreCase);
-    private readonly HeuristicPageClassifierAdapter _defaultClassifier = new(new MathTermClassifier());
+    private readonly HeuristicPageClassifierAdapter _defaultClassifier = new(new MathsTermClassifier());
     private readonly List<string> _classifiedTitles = [];
 
     public IReadOnlyList<string> ClassifiedTitles => _classifiedTitles;
 
     public FakePageClassifier WithClassification(string pageTitle, PageKind kind, double confidence = 0.99, string? reason = null)
     {
-        _overrides[MathTerm.NormalizeKey(pageTitle)] = new PageClassification(kind, confidence, "FakeClassifier", reason);
+        _overrides[MathsTerm.NormalizeKey(pageTitle)] = new PageClassification(kind, confidence, "FakeClassifier", reason);
         return this;
     }
 
@@ -24,7 +24,7 @@ public sealed class FakePageClassifier : IPageClassifier
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var key = MathTerm.NormalizeKey(page.Title);
+        var key = MathsTerm.NormalizeKey(page.Title);
         _classifiedTitles.Add(key);
 
         if (_overrides.TryGetValue(key, out var custom))

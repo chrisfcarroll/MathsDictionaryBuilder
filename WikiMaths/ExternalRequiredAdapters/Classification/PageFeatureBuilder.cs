@@ -10,16 +10,18 @@ public static class PageFeatureBuilder
 
     public static IReadOnlyList<LabelSpec> TaxonomyLabels { get; } =
     [
-        new(PageKind.MathObject, "mathematical object or structure", "Mathematical noun: set, number, group, ring, field, vector space, manifold, matrix, equation, angle, line."),
-        new(PageKind.MathOperation, "mathematical operation, function, or algorithm", "Operation, operator, map, transform, or algorithm acting on objects: binary operation, addition, derivative, Fourier transform."),
-        new(PageKind.MathProperty, "mathematical property or adjective", "Unary predicate or adjective of mathematical objects: open, closed, continuous, analytic, compact, abelian, associative, commutative."),
-        new(PageKind.MathRelationship, "mathematical relation or ordering", "Relation mapping objects to truth values: equality, partial order, equivalence relation, congruence, isomorphism, divisibility, orthogonality."),
-        new(PageKind.MathTheorem, "mathematical theorem, conjecture, or proof", "Statement or result about mathematical terms: theorem, lemma, corollary, conjecture, identity, inequality, named proof."),
+        new(PageKind.InformalMathsObject, "informal or umbrella mathematical concept", "Umbrella or primitive mathematical noun without a single formal definition or axiom list: number, quantity, shape, space, number line, axiom, theorem (concept), mathematical proof."),
+        new(PageKind.DefinedMathsObject, "formally defined mathematical object", "Mathematical noun defined explicitly in terms of simpler objects: prime number, integer, rational number, Diophantine equation, graph of a function, line segment, circle, scheme, matrix."),
+        new(PageKind.MathsStructure, "axiomatised mathematical structure or axiom system", "Mathematical structure or axiom system defined by axioms: group, ring, field, vector space, metric space, topological space, natural numbers (Peano axioms), real numbers, set theory (ZFC), Euclid's axioms."),
+        new(PageKind.MathsOperation, "mathematical operation, function, or algorithm", "Operation, operator, map, transform, or algorithm acting on objects: binary operation, addition, derivative, Fourier transform."),
+        new(PageKind.MathsProperty, "mathematical property or adjective", "Unary predicate or adjective of mathematical objects: open, closed, continuous, analytic, compact, abelian, associative, commutative."),
+        new(PageKind.MathsRelationship, "mathematical relation or ordering", "Relation mapping objects to truth values: equality, partial order, equivalence relation, congruence, isomorphism, divisibility, orthogonality, implicit function."),
+        new(PageKind.MathsTheorem, "named mathematical theorem, conjecture, or proof", "Specific named statement or proof about mathematical terms: Fermat's Last Theorem, Goldbach's conjecture, Wiles's proof of Fermat's Last Theorem."),
         new(PageKind.Area, "branch or area of mathematics", "Field, subfield, or branch of mathematics: number theory, algebra, geometry, algebraic geometry, category theory, numerical analysis."),
         new(PageKind.Person, "mathematician or person", "Biography of a mathematician, logician, or historical figure."),
         new(PageKind.Publication, "mathematical book, treatise, or journal", "Book, treatise, monograph, seminal paper, or academic journal in mathematics."),
         new(PageKind.OtherTopic, "history, philosophy, or general topic of mathematics", "Historical, cultural, philosophical, or educational topic in mathematics: Babylonian mathematics, Ancient Greek mathematics, mathematical rigour."),
-        new(PageKind.Irrelevancy, "non-mathematical place, era, or irrelevant topic", "Non-mathematical article: city, country, historical era, language, person unrelated to math, general topic.")
+        new(PageKind.Irrelevancy, "non-mathematical place, era, or irrelevant topic", "Non-mathematical article: city, country, historical era, language, person unrelated to maths, general topic.")
     ];
 
     public static string BuildClassificationText(WikipediaPageContent page, int maxLeadChars = 900)
@@ -70,33 +72,55 @@ public static class PageFeatureBuilder
             return true;
         }
 
+        // Accept both British ("Maths*") and American ("Math*") spellings from external LLMs
         switch (norm.ToLowerInvariant())
         {
+            case "informalobject":
+            case "informalmathobject":
+            case "informalmathsobject":
+                kind = PageKind.InformalMathsObject;
+                return true;
+            case "definedobject":
+            case "definedmathobject":
+            case "definedmathsobject":
             case "object":
             case "mathobject":
+            case "mathsobject":
             case "mathematicalobject":
-                kind = PageKind.MathObject;
+                kind = PageKind.DefinedMathsObject;
+                return true;
+            case "structure":
+            case "mathstructure":
+            case "mathsstructure":
+            case "axiomatisedstructure":
+            case "axiomatizedstructure":
+            case "axiomsystem":
+                kind = PageKind.MathsStructure;
                 return true;
             case "operation":
             case "mathoperation":
+            case "mathsoperation":
             case "function":
-                kind = PageKind.MathOperation;
+                kind = PageKind.MathsOperation;
                 return true;
             case "property":
             case "mathproperty":
-                kind = PageKind.MathProperty;
+            case "mathsproperty":
+                kind = PageKind.MathsProperty;
                 return true;
             case "relationship":
             case "relation":
             case "mathrelationship":
-                kind = PageKind.MathRelationship;
+            case "mathsrelationship":
+                kind = PageKind.MathsRelationship;
                 return true;
             case "theorem":
             case "theorems":
             case "maththeorem":
+            case "mathstheorem":
             case "conjecture":
             case "proof":
-                kind = PageKind.MathTheorem;
+                kind = PageKind.MathsTheorem;
                 return true;
             case "area":
             case "branch":
@@ -120,6 +144,7 @@ public static class PageFeatureBuilder
             case "irrelevancy":
             case "irrelevant":
             case "nonmath":
+            case "nonmaths":
                 kind = PageKind.Irrelevancy;
                 return true;
             default:

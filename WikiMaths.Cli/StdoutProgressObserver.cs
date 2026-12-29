@@ -25,7 +25,7 @@ public sealed class StdoutProgressObserver : IProgressObserver
     public void OnCompleted(DictionaryBuildSummary summary, ScrapeProgressSnapshot finalSnapshot)
     {
         _writer.WriteLine(
-            $"[Completed] areas={summary.AreasCovered} terms={summary.TermsCovered} remaining={summary.PendingTermsRemaining} skipped_non_math={summary.SkippedNonMathCount} elapsed={summary.Elapsed:hh\\:mm\\:ss}");
+            $"[Completed] areas={summary.AreasCovered} terms={summary.TermsCovered} remaining={summary.PendingTermsRemaining} skipped_non_maths={summary.SkippedNonMathsCount} elapsed={summary.Elapsed:hh\\:mm\\:ss}");
         _writer.Flush();
     }
 

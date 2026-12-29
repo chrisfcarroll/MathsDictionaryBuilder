@@ -38,11 +38,11 @@ public sealed class IntegrationTests
             using var realWikipedia = new WikipediaApiAdapter(wikiConfig, rateLimiter, Logger.None);
             var budgetedGateway = new BudgetedWikipediaGateway(realWikipedia);
 
-            await using var dualStore = new DualSqliteMathDictionaryAdapter(db1, db2, Logger.None);
-            var classifier = new MathTermClassifier();
+            await using var dualStore = new DualSqliteMathsDictionaryAdapter(db1, db2, Logger.None);
+            var classifier = new MathsTermClassifier();
             var pageClassifier = new HeuristicPageClassifierAdapter(classifier);
-            var areaExtractor = new MathAreaExtractor(classifier);
-            var termExtractor = new MathTermExtractor(classifier);
+            var areaExtractor = new MathsAreaExtractor(classifier);
+            var termExtractor = new MathsTermExtractor(classifier);
             var entityExtractor = new DomainEntityExtractor(classifier);
             var observer = new CapturingProgressObserver();
 
@@ -80,8 +80,8 @@ public sealed class IntegrationTests
             Assert.Equal(3, run2.TermsCovered);
 
             // Verify BOTH separate SQLite files on disk have all areas, terms, and bookmark
-            await using var checkDb1 = new SqliteMathDictionaryStore(db1);
-            await using var checkDb2 = new SqliteMathDictionaryStore(db2);
+            await using var checkDb1 = new SqliteMathsDictionaryStore(db1);
+            await using var checkDb2 = new SqliteMathsDictionaryStore(db2);
             Assert.Equal(run2.AreasCovered, await checkDb1.CountAreasAsync());
             Assert.Equal(run2.AreasCovered, await checkDb2.CountAreasAsync());
             Assert.Equal(3, await checkDb1.CountTermsAsync());

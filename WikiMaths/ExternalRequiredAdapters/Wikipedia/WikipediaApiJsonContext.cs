@@ -185,7 +185,7 @@ public sealed class CrawlBookmarkDto
     public List<string> CompletedPeople { get; set; } = [];
     public List<string> CompletedPublications { get; set; } = [];
     public List<string> CompletedOtherTopics { get; set; } = [];
-    public List<string> SkippedNonMathPages { get; set; } = [];
+    public List<string> SkippedNonMathsPages { get; set; } = [];
     public string? CurrentItem { get; set; }
     public string? LastSavedTitle { get; set; }
     public DateTimeOffset UpdatedAtUtc { get; set; }
@@ -205,7 +205,7 @@ public sealed class CrawlBookmarkDto
         CompletedPeople = [.. b.CompletedPeople],
         CompletedPublications = [.. b.CompletedPublications],
         CompletedOtherTopics = [.. b.CompletedOtherTopics],
-        SkippedNonMathPages = [.. b.SkippedNonMathPages],
+        SkippedNonMathsPages = [.. b.SkippedNonMathsPages],
         CurrentItem = b.CurrentItem,
         LastSavedTitle = b.LastSavedTitle,
         UpdatedAtUtc = b.UpdatedAtUtc
@@ -226,7 +226,7 @@ public sealed class CrawlBookmarkDto
         CompletedPeople = new HashSet<string>(CompletedPeople, StringComparer.OrdinalIgnoreCase),
         CompletedPublications = new HashSet<string>(CompletedPublications, StringComparer.OrdinalIgnoreCase),
         CompletedOtherTopics = new HashSet<string>(CompletedOtherTopics, StringComparer.OrdinalIgnoreCase),
-        SkippedNonMathPages = new HashSet<string>(SkippedNonMathPages, StringComparer.OrdinalIgnoreCase),
+        SkippedNonMathsPages = new HashSet<string>(SkippedNonMathsPages, StringComparer.OrdinalIgnoreCase),
         CurrentItem = CurrentItem,
         LastSavedTitle = LastSavedTitle,
         UpdatedAtUtc = UpdatedAtUtc

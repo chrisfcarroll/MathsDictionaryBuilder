@@ -3,11 +3,10 @@ using Serilog.Core;
 using Serilog.Events;
 using Serilog.Sinks.InMemory;
 using Serilog.Sinks.InMemory.Assertions;
-using WikiMaths.Models;
-using WikiMaths.Ports.Secondary;
 using WikiMaths.ExternalRequiredAdapters.Logging;
 using WikiMaths.ExternalRequiredAdapters.Sqlite;
-using WikiMaths.Tests.TestAdapters;
+using WikiMaths.Models;
+using WikiMaths.Ports.Secondary;
 using Xunit;
 
 namespace WikiMaths.Tests;
@@ -23,10 +22,10 @@ public sealed class SqliteAndDualStoreTests
 
         try
         {
-            await using var dual = new DualSqliteMathDictionaryAdapter(db1, db2, Logger.None);
+            await using var dual = new DualSqliteMathsDictionaryAdapter(db1, db2, Logger.None);
             await dual.InitializeAsync();
 
-            var term = CreateSampleTerm("Group (mathematics)");
+            var term = CreateSampleStructure("Group (mathematics)");
             var area = CreateSampleArea("Algebra");
             var bookmark = new CrawlBookmark
             {
@@ -44,16 +43,15 @@ public sealed class SqliteAndDualStoreTests
             Assert.True(File.Exists(db1));
             Assert.True(File.Exists(db2));
 
-            // Open each SQLite DB independently to prove BOTH contain all records
-            await using var check1 = new SqliteMathDictionaryStore(db1);
-            await using var check2 = new SqliteMathDictionaryStore(db2);
+            await using var check1 = new SqliteMathsDictionaryStore(db1);
+            await using var check2 = new SqliteMathsDictionaryStore(db2);
 
-            var t1 = await check1.GetTermAsync("Group (mathematics)");
-            var t2 = await check2.GetTermAsync("Group (mathematics)");
-            Assert.NotNull(t1);
-            Assert.NotNull(t2);
-            Assert.Equal(term.MarkdownDefinition, t1!.MarkdownDefinition);
-            Assert.Equal(term.MarkdownDefinition, t2!.MarkdownDefinition);
+            var t1 = Assert.IsType<MathsStructure>(await check1.GetTermAsync("Group (mathematics)"));
+            var t2 = Assert.IsType<MathsStructure>(await check2.GetTermAsync("Group (mathematics)"));
+            Assert.Equal(DefinitionForm.FormalAndAxiomatised, t1.DefinitionForm);
+            Assert.Equal(term.InformalDefinition, t1.InformalDefinition);
+            Assert.Equal(term.FormalDefinition, t1.FormalDefinition);
+            Assert.Equal(term.MarkdownDefinition, t2.MarkdownDefinition);
             Assert.Equal(term.Axioms, t1.Axioms);
             Assert.Equal(term.Axioms, t2.Axioms);
 
@@ -82,7 +80,7 @@ public sealed class SqliteAndDualStoreTests
     public void DualSqliteAdapter_SamePathForBothDatabases_ThrowsArgumentException()
     {
         var samePath = Path.Combine(Path.GetTempPath(), $"same_{Guid.NewGuid():N}.db");
-        Assert.Throws<ArgumentException>(() => new DualSqliteMathDictionaryAdapter(samePath, samePath, Logger.None));
+        Assert.Throws<ArgumentException>(() => new DualSqliteMathsDictionaryAdapter(samePath, samePath, Logger.None));
     }
 
     [Fact]
@@ -94,37 +92,40 @@ public sealed class SqliteAndDualStoreTests
             .WriteTo.Sink(sink)
             .CreateLogger();
 
-        await using var healthySecondary = SqliteMathDictionaryStore.CreateInMemory();
+        await using var healthySecondary = SqliteMathsDictionaryStore.CreateInMemory();
         await healthySecondary.InitializeAsync();
-        await healthySecondary.UpsertTermAsync(CreateSampleTerm("Prime number"));
+        await healthySecondary.UpsertTermAsync(CreateSampleStructure("Group (mathematics)"));
 
         var failingPrimary = new FailingReadStore();
-        await using var dual = new DualSqliteMathDictionaryAdapter(
+        await using var dual = new DualSqliteMathsDictionaryAdapter(
             failingPrimary,
             healthySecondary,
             "/fake/primary/wikimaths.db",
             healthySecondary.Location,
             logger);
 
-        var loaded = await dual.GetTermAsync("Prime number");
+        var loaded = await dual.GetTermAsync("Group (mathematics)");
 
         Assert.NotNull(loaded);
-        Assert.Equal("Prime number", loaded!.PageTitle);
+        Assert.Equal("Group (mathematics)", loaded!.PageTitle);
 
         sink.Should()
             .HaveMessage("Primary SQLite database read failed; falling back to secondary database. Operation={Operation}, EntityKey={EntityKey}, PrimaryPath={PrimaryPath}, SecondaryPath={SecondaryPath}")
             .Appearing().Once()
             .WithLevel(LogEventLevel.Warning)
             .WithProperty("Operation").WithValue("GetTerm")
-            .WithProperty("EntityKey").WithValue("Prime number");
+            .WithProperty("EntityKey").WithValue("Group (mathematics)");
     }
 
-    private static MathTerm CreateSampleTerm(string title) => new MathObject(
+    private static MathsTerm CreateSampleStructure(string title) => new MathsStructure(
         PageTitle: title,
         DisplayName: title,
-        WikipediaUrl: MathTerm.BuildWikipediaUrl(title),
-        TextDefinition: "A sample mathematical definition.",
-        MarkdownDefinition: "A sample [mathematical](https://en.wikipedia.org/wiki/Mathematics) definition.",
+        WikipediaUrl: MathsTerm.BuildWikipediaUrl(title),
+        InformalDefinition: "An intuitive collection of symmetries.",
+        MarkdownInformalDefinition: "An intuitive collection of [symmetries](https://en.wikipedia.org/wiki/Symmetry).",
+        FormalDefinition: "A set equipped with an associative binary operation with identity and inverses.",
+        MarkdownFormalDefinition: "A [set](https://en.wikipedia.org/wiki/Set_(mathematics)) equipped with a [binary operation](https://en.wikipedia.org/wiki/Binary_operation).",
+        DefinitionForm: DefinitionForm.FormalAndAxiomatised,
         Axioms: ["Associativity: (a*b)*c = a*(b*c)"],
         MarkdownAxioms: ["[Associativity](https://en.wikipedia.org/wiki/Associative_property): (a*b)*c = a*(b*c)"],
         Operations: ["Binary operation"],
@@ -136,7 +137,7 @@ public sealed class SqliteAndDualStoreTests
         Areas: ["Algebra"],
         ScrapedAtUtc: DateTimeOffset.UtcNow);
 
-    private static MathArea CreateSampleArea(string name) => new(
+    private static MathsArea CreateSampleArea(string name) => new(
         Name: name,
         SourcePageTitle: "Mathematics",
         SectionAnchor: name,
@@ -146,28 +147,28 @@ public sealed class SqliteAndDualStoreTests
         BaseTerms: ["Group (mathematics)", "Ring (mathematics)"],
         ScrapedAtUtc: DateTimeOffset.UtcNow);
 
-    private sealed class FailingReadStore : IMathDictionaryStore
+    private sealed class FailingReadStore : IMathsDictionaryStore
     {
         public Task InitializeAsync(CancellationToken ct = default) => Task.CompletedTask;
-        public Task UpsertTermAsync(MathTerm term, CancellationToken ct = default) => Task.CompletedTask;
-        public Task<MathTerm?> GetTermAsync(string pageTitle, CancellationToken ct = default) => throw new IOException("Simulated disk read error");
-        public Task<IReadOnlyList<MathTerm>> GetAllTermsAsync(CancellationToken ct = default) => throw new IOException("Simulated disk read error");
+        public Task UpsertTermAsync(MathsTerm term, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<MathsTerm?> GetTermAsync(string pageTitle, CancellationToken ct = default) => throw new IOException("Simulated disk read error");
+        public Task<IReadOnlyList<MathsTerm>> GetAllTermsAsync(CancellationToken ct = default) => throw new IOException("Simulated disk read error");
         public Task<int> CountTermsAsync(CancellationToken ct = default) => throw new IOException("Simulated disk read error");
-        public Task UpsertAreaAsync(MathArea area, CancellationToken ct = default) => Task.CompletedTask;
-        public Task<MathArea?> GetAreaAsync(string areaKey, CancellationToken ct = default) => throw new IOException("Simulated disk read error");
-        public Task<IReadOnlyList<MathArea>> GetAllAreasAsync(CancellationToken ct = default) => throw new IOException("Simulated disk read error");
+        public Task UpsertAreaAsync(MathsArea area, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<MathsArea?> GetAreaAsync(string areaKey, CancellationToken ct = default) => throw new IOException("Simulated disk read error");
+        public Task<IReadOnlyList<MathsArea>> GetAllAreasAsync(CancellationToken ct = default) => throw new IOException("Simulated disk read error");
         public Task<int> CountAreasAsync(CancellationToken ct = default) => throw new IOException("Simulated disk read error");
-        public Task UpsertPersonAsync(MathPerson person, CancellationToken ct = default) => Task.CompletedTask;
-        public Task<MathPerson?> GetPersonAsync(string pageTitle, CancellationToken ct = default) => throw new IOException("Simulated disk read error");
-        public Task<IReadOnlyList<MathPerson>> GetAllPeopleAsync(CancellationToken ct = default) => throw new IOException("Simulated disk read error");
+        public Task UpsertPersonAsync(MathsPerson person, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<MathsPerson?> GetPersonAsync(string pageTitle, CancellationToken ct = default) => throw new IOException("Simulated disk read error");
+        public Task<IReadOnlyList<MathsPerson>> GetAllPeopleAsync(CancellationToken ct = default) => throw new IOException("Simulated disk read error");
         public Task<int> CountPeopleAsync(CancellationToken ct = default) => throw new IOException("Simulated disk read error");
-        public Task UpsertPublicationAsync(MathPublication publication, CancellationToken ct = default) => Task.CompletedTask;
-        public Task<MathPublication?> GetPublicationAsync(string pageTitle, CancellationToken ct = default) => throw new IOException("Simulated disk read error");
-        public Task<IReadOnlyList<MathPublication>> GetAllPublicationsAsync(CancellationToken ct = default) => throw new IOException("Simulated disk read error");
+        public Task UpsertPublicationAsync(MathsPublication publication, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<MathsPublication?> GetPublicationAsync(string pageTitle, CancellationToken ct = default) => throw new IOException("Simulated disk read error");
+        public Task<IReadOnlyList<MathsPublication>> GetAllPublicationsAsync(CancellationToken ct = default) => throw new IOException("Simulated disk read error");
         public Task<int> CountPublicationsAsync(CancellationToken ct = default) => throw new IOException("Simulated disk read error");
-        public Task UpsertOtherTopicAsync(OtherMathTopic topic, CancellationToken ct = default) => Task.CompletedTask;
-        public Task<OtherMathTopic?> GetOtherTopicAsync(string pageTitle, CancellationToken ct = default) => throw new IOException("Simulated disk read error");
-        public Task<IReadOnlyList<OtherMathTopic>> GetAllOtherTopicsAsync(CancellationToken ct = default) => throw new IOException("Simulated disk read error");
+        public Task UpsertOtherTopicAsync(OtherMathsTopic topic, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<OtherMathsTopic?> GetOtherTopicAsync(string pageTitle, CancellationToken ct = default) => throw new IOException("Simulated disk read error");
+        public Task<IReadOnlyList<OtherMathsTopic>> GetAllOtherTopicsAsync(CancellationToken ct = default) => throw new IOException("Simulated disk read error");
         public Task<int> CountOtherTopicsAsync(CancellationToken ct = default) => throw new IOException("Simulated disk read error");
         public Task UpsertIrrelevancyAsync(IrrelevantPage irrelevancy, CancellationToken ct = default) => Task.CompletedTask;
         public Task<bool> IsIrrelevantAsync(string pageTitle, CancellationToken ct = default) => throw new IOException("Simulated disk read error");

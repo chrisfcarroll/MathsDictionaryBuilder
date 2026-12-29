@@ -3,19 +3,19 @@ using WikiMaths.Models;
 namespace WikiMaths.Roles;
 
 /// <summary>
-/// Extracts non-term mathematical domain entities (<see cref="MathPerson"/>, <see cref="MathPublication"/>,
-/// <see cref="OtherMathTopic"/>) along with their linked mathematical domain objects.
+/// Extracts non-term mathematical domain entities (<see cref="MathsPerson"/>, <see cref="MathsPublication"/>,
+/// <see cref="OtherMathsTopic"/>) along with their linked mathematical domain objects.
 /// </summary>
 public sealed class DomainEntityExtractor
 {
-    private readonly MathTermClassifier _classifier;
+    private readonly MathsTermClassifier _classifier;
 
-    public DomainEntityExtractor(MathTermClassifier classifier)
+    public DomainEntityExtractor(MathsTermClassifier classifier)
     {
         _classifier = classifier;
     }
 
-    public MathPerson ExtractPerson(WikipediaPageContent page, DateTimeOffset? scrapedAtUtc = null)
+    public MathsPerson ExtractPerson(WikipediaPageContent page, DateTimeOffset? scrapedAtUtc = null)
     {
         ArgumentNullException.ThrowIfNull(page);
 
@@ -23,15 +23,14 @@ public sealed class DomainEntityExtractor
         var leadBlocks = WikipediaHtmlParser.ParseBlocks(leadHtml);
         var summary = string.Join("\n\n", leadBlocks.Paragraphs.Take(2).Select(p => p.PlainText));
 
-        // Gather related mathematical domain entities from the lead and work/contributions sections
         var related = new List<string>();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { MathTerm.NormalizeKey(page.Title) };
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { MathsTerm.NormalizeKey(page.Title) };
 
         void Collect(IEnumerable<string> titles)
         {
             foreach (var raw in titles)
             {
-                var norm = MathTerm.NormalizeKey(raw);
+                var norm = MathsTerm.NormalizeKey(raw);
                 if (_classifier.IsCandidateTermTitle(norm) && seen.Add(norm))
                 {
                     related.Add(norm);
@@ -54,16 +53,16 @@ public sealed class DomainEntityExtractor
         }
 
         var name = CleanDisplayName(page);
-        return new MathPerson(
-            PageTitle: MathTerm.NormalizeKey(page.Title),
+        return new MathsPerson(
+            PageTitle: MathsTerm.NormalizeKey(page.Title),
             Name: name,
-            WikipediaUrl: string.IsNullOrWhiteSpace(page.CanonicalUrl) ? MathTerm.BuildWikipediaUrl(page.Title) : page.CanonicalUrl,
+            WikipediaUrl: string.IsNullOrWhiteSpace(page.CanonicalUrl) ? MathsTerm.BuildWikipediaUrl(page.Title) : page.CanonicalUrl,
             Summary: summary,
             RelatedDomainTitles: related,
             ScrapedAtUtc: scrapedAtUtc ?? DateTimeOffset.UtcNow);
     }
 
-    public MathPublication ExtractPublication(WikipediaPageContent page, DateTimeOffset? scrapedAtUtc = null)
+    public MathsPublication ExtractPublication(WikipediaPageContent page, DateTimeOffset? scrapedAtUtc = null)
     {
         ArgumentNullException.ThrowIfNull(page);
 
@@ -72,16 +71,16 @@ public sealed class DomainEntityExtractor
         var summary = string.Join("\n\n", leadBlocks.Paragraphs.Take(2).Select(p => p.PlainText));
         var related = CollectLeadLinks(page, leadBlocks);
 
-        return new MathPublication(
-            PageTitle: MathTerm.NormalizeKey(page.Title),
+        return new MathsPublication(
+            PageTitle: MathsTerm.NormalizeKey(page.Title),
             Title: CleanDisplayName(page),
-            WikipediaUrl: string.IsNullOrWhiteSpace(page.CanonicalUrl) ? MathTerm.BuildWikipediaUrl(page.Title) : page.CanonicalUrl,
+            WikipediaUrl: string.IsNullOrWhiteSpace(page.CanonicalUrl) ? MathsTerm.BuildWikipediaUrl(page.Title) : page.CanonicalUrl,
             Summary: summary,
             RelatedDomainTitles: related,
             ScrapedAtUtc: scrapedAtUtc ?? DateTimeOffset.UtcNow);
     }
 
-    public OtherMathTopic ExtractOtherTopic(WikipediaPageContent page, DateTimeOffset? scrapedAtUtc = null)
+    public OtherMathsTopic ExtractOtherTopic(WikipediaPageContent page, DateTimeOffset? scrapedAtUtc = null)
     {
         ArgumentNullException.ThrowIfNull(page);
 
@@ -90,10 +89,10 @@ public sealed class DomainEntityExtractor
         var summary = string.Join("\n\n", leadBlocks.Paragraphs.Take(2).Select(p => p.PlainText));
         var referenced = CollectLeadLinks(page, leadBlocks);
 
-        return new OtherMathTopic(
-            PageTitle: MathTerm.NormalizeKey(page.Title),
+        return new OtherMathsTopic(
+            PageTitle: MathsTerm.NormalizeKey(page.Title),
             Title: CleanDisplayName(page),
-            WikipediaUrl: string.IsNullOrWhiteSpace(page.CanonicalUrl) ? MathTerm.BuildWikipediaUrl(page.Title) : page.CanonicalUrl,
+            WikipediaUrl: string.IsNullOrWhiteSpace(page.CanonicalUrl) ? MathsTerm.BuildWikipediaUrl(page.Title) : page.CanonicalUrl,
             Summary: summary,
             ReferencedTitles: referenced,
             ScrapedAtUtc: scrapedAtUtc ?? DateTimeOffset.UtcNow);
@@ -101,12 +100,12 @@ public sealed class DomainEntityExtractor
 
     private List<string> CollectLeadLinks(WikipediaPageContent page, WikipediaHtmlParser.SectionBlocks leadBlocks)
     {
-        var self = MathTerm.NormalizeKey(page.Title);
+        var self = MathsTerm.NormalizeKey(page.Title);
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { self };
         var result = new List<string>();
         foreach (var raw in leadBlocks.Paragraphs.SelectMany(p => p.LinkedPageTitles))
         {
-            var norm = MathTerm.NormalizeKey(raw);
+            var norm = MathsTerm.NormalizeKey(raw);
             if (_classifier.IsCandidateTermTitle(norm) && seen.Add(norm))
             {
                 result.Add(norm);
@@ -119,7 +118,7 @@ public sealed class DomainEntityExtractor
     private static string CleanDisplayName(WikipediaPageContent page)
     {
         var display = WikipediaHtmlParser.CleanPlainText(WikipediaHtmlParser.StripTags(page.DisplayTitle));
-        return string.IsNullOrWhiteSpace(display) ? MathTerm.NormalizeKey(page.Title) : display;
+        return string.IsNullOrWhiteSpace(display) ? MathsTerm.NormalizeKey(page.Title) : display;
     }
 
     private static bool IsWorkOrContributionSection(string heading) =>

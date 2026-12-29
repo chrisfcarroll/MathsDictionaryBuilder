@@ -3,9 +3,9 @@ using WikiMaths.Models;
 
 namespace WikiMaths.Roles;
 
-public sealed partial class MathTermClassifier
+public sealed partial class MathsTermClassifier
 {
-    private static readonly string[] MathCategoryKeywords =
+    private static readonly string[] MathsCategoryKeywords =
     [
         "mathematics", "mathematical", "algebra", "geometry", "geometric", "calculus",
         "analysis", "number theory", "number_theory", "numbers", "integer", "integers", "prime", "group theory",
@@ -24,10 +24,11 @@ public sealed partial class MathTermClassifier
         "polytopes", "polygons", "polyhedra", "conic", "symmetry", "fractals", "chaos",
         "dynamical systems", "dynamical_systems", "knots", "braids", "homotopy", "cohomolog",
         "representation theory", "representation_theory", "lie groups", "lie_groups", "galois",
-        "binary relations", "equivalence relations", "conjectures", "inequalities"
+        "binary relations", "equivalence relations", "conjectures", "inequalities",
+        "formal theories", "axiomatic"
     ];
 
-    private static readonly string[] MathTitleDisambiguators =
+    private static readonly string[] MathsTitleDisambiguators =
     [
         "(mathematics)", "(algebra)", "(geometry)", "(topology)", "(logic)",
         "(set theory)", "(number theory)", "(group theory)", "(linear algebra)",
@@ -35,7 +36,7 @@ public sealed partial class MathTermClassifier
         "(ring theory)", "(graph theory)", "(calculus)", "(analysis)", "(arithmetic)"
     ];
 
-    private static readonly HashSet<string> ExcludedNonMathTitles = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly HashSet<string> ExcludedNonMathsTitles = new(StringComparer.OrdinalIgnoreCase)
     {
         "Renaissance", "Ancient Greece", "Ancient Egypt", "Babylonia", "Mesopotamia",
         "Latin", "Ancient Greek", "Greek language", "English language", "French language",
@@ -50,7 +51,7 @@ public sealed partial class MathTermClassifier
     };
 
     /// <summary>
-    /// Pre-fetch title filter rejecting non-article namespaces, dates/centuries, meta lists, and non-math disambiguators.
+    /// Pre-fetch title filter rejecting non-article namespaces, dates/centuries, meta lists, and non-maths disambiguators.
     /// </summary>
     public bool IsCandidateTermTitle(string rawTitle)
     {
@@ -59,13 +60,13 @@ public sealed partial class MathTermClassifier
             return false;
         }
 
-        var title = MathTerm.NormalizeKey(rawTitle);
+        var title = MathsTerm.NormalizeKey(rawTitle);
         if (title.Length < 2 || WikipediaHtmlParser.IsNonArticleNamespace(title))
         {
             return false;
         }
 
-        if (ExcludedNonMathTitles.Contains(title))
+        if (ExcludedNonMathsTitles.Contains(title))
         {
             return false;
         }
@@ -86,7 +87,7 @@ public sealed partial class MathTermClassifier
             return false;
         }
 
-        if (NonMathDisambiguatorRegex().IsMatch(title))
+        if (NonMathsDisambiguatorRegex().IsMatch(title))
         {
             return false;
         }
@@ -94,18 +95,18 @@ public sealed partial class MathTermClassifier
         return true;
     }
 
-    public bool HasMathSignal(
+    public bool HasMathsSignal(
         string normalizedTitle,
         string shortDesc,
         string opening,
         IReadOnlyList<string> normalizedCategories)
     {
-        if (ExcludedNonMathTitles.Contains(normalizedTitle))
+        if (ExcludedNonMathsTitles.Contains(normalizedTitle))
         {
             return false;
         }
 
-        foreach (var disambig in MathTitleDisambiguators)
+        foreach (var disambig in MathsTitleDisambiguators)
         {
             if (normalizedTitle.Contains(disambig, StringComparison.OrdinalIgnoreCase))
             {
@@ -115,7 +116,7 @@ public sealed partial class MathTermClassifier
 
         foreach (var c in normalizedCategories)
         {
-            foreach (var kw in MathCategoryKeywords)
+            foreach (var kw in MathsCategoryKeywords)
             {
                 if (c.Contains(kw, StringComparison.OrdinalIgnoreCase))
                 {
@@ -124,16 +125,16 @@ public sealed partial class MathTermClassifier
             }
         }
 
-        return MathLeadOpeningRegex().IsMatch(opening) ||
-               MathShortDescRegex().IsMatch(shortDesc);
+        return MathsLeadOpeningRegex().IsMatch(opening) ||
+               MathsShortDescRegex().IsMatch(shortDesc);
     }
 
     public bool IsMathematicalPage(WikipediaPageContent page)
     {
         ArgumentNullException.ThrowIfNull(page);
 
-        var normalizedTitle = MathTerm.NormalizeKey(page.Title);
-        if (ExcludedNonMathTitles.Contains(normalizedTitle))
+        var normalizedTitle = MathsTerm.NormalizeKey(page.Title);
+        if (ExcludedNonMathsTitles.Contains(normalizedTitle))
         {
             return false;
         }
@@ -156,18 +157,18 @@ public sealed partial class MathTermClassifier
         var leadText = WikipediaHtmlParser.ConvertFragment(leadHtml).PlainText;
         var opening = leadText.Length > 400 ? leadText[..400] : leadText;
 
-        return HasMathSignal(normalizedTitle, shortDesc, opening, normalizedCategories);
+        return HasMathsSignal(normalizedTitle, shortDesc, opening, normalizedCategories);
     }
 
     [GeneratedRegex(@"^(\d{1,4}\s*(BC|BCE|AD|CE)?|\d{4}s|\d{1,2}(st|nd|rd|th)\s+century(\s+BC)?)$", RegexOptions.IgnoreCase)]
     private static partial Regex YearOrCenturyRegex();
 
     [GeneratedRegex(@"\((film|song|album|band|novel|book|video game|TV series|television|comics|city|town|village|country|river|company|organization|sport|animal|plant|person|surname|given name|language|mythology|religion|history|biology|chemistry|medicine|anatomy|law|music|disambiguation)\)$", RegexOptions.IgnoreCase)]
-    private static partial Regex NonMathDisambiguatorRegex();
+    private static partial Regex NonMathsDisambiguatorRegex();
 
     [GeneratedRegex(@"\bIn\s+(mathematics|algebra|abstract algebra|linear algebra|geometry|euclidean geometry|differential geometry|algebraic geometry|topology|general topology|algebraic topology|number theory|calculus|mathematical analysis|real analysis|complex analysis|functional analysis|set theory|mathematical logic|logic|combinatorics|graph theory|probability theory|probability|statistics|order theory|category theory|group theory|ring theory|field theory|arithmetic|trigonometry|measure theory|numerical analysis)\b", RegexOptions.IgnoreCase)]
-    private static partial Regex MathLeadOpeningRegex();
+    private static partial Regex MathsLeadOpeningRegex();
 
     [GeneratedRegex(@"\b(mathematical|mathematics|algebraic|geometric|topological|arithmetic|number theory|theorem|conjecture|binary relation|binary operation|natural number|real number|complex number|rational number|number in \{)\b", RegexOptions.IgnoreCase)]
-    private static partial Regex MathShortDescRegex();
+    private static partial Regex MathsShortDescRegex();
 }

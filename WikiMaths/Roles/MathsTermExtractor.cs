@@ -4,20 +4,20 @@ using WikiMaths.Models;
 
 namespace WikiMaths.Roles;
 
-public sealed partial class MathTermExtractor
+public sealed partial class MathsTermExtractor
 {
-    private readonly MathTermClassifier _classifier;
+    private readonly MathsTermClassifier _classifier;
 
-    public MathTermExtractor(MathTermClassifier classifier)
+    public MathsTermExtractor(MathsTermClassifier classifier)
     {
         _classifier = classifier;
     }
 
-    public MathTerm Extract(
+    public MathsTerm Extract(
         WikipediaPageContent page,
         IReadOnlyList<string>? areas = null,
         DateTimeOffset? scrapedAtUtc = null,
-        TermKind kind = TermKind.Object,
+        TermKind kind = TermKind.DefinedObject,
         double classificationConfidence = 1.0,
         string classificationSource = "Heuristic")
     {
@@ -26,7 +26,6 @@ public sealed partial class MathTermExtractor
         var leadHtml = WikipediaHtmlParser.ExtractLeadHtml(page.HtmlContent, page.Sections);
         var leadBlocks = WikipediaHtmlParser.ParseBlocks(leadHtml);
 
-        // Locate key sections by heading
         var definitionSectionIdx = FindDefinitionSectionIndex(page.Sections);
         WikipediaHtmlParser.SectionBlocks? defSectionBlocks = null;
         if (definitionSectionIdx >= 0)
@@ -38,9 +37,7 @@ public sealed partial class MathTermExtractor
                 includeSubsections: false);
             defSectionBlocks = WikipediaHtmlParser.ParseBlocks(defHtml);
 
-            // If parent "Definition" section has no direct paragraphs, OR has a dedicated
-            // "Classic definition" / "Formal definition" child subsection (e.g., Field (mathematics)),
-            // prefer or combine with that child subsection so formal definition and axioms are captured.
+            // Prefer a dedicated "Classic definition" / "Formal definition" child subsection (e.g. Field (mathematics))
             if (definitionSectionIdx + 1 < page.Sections.Count &&
                 page.Sections[definitionSectionIdx + 1].TocLevel > page.Sections[definitionSectionIdx].TocLevel)
             {
@@ -64,13 +61,24 @@ public sealed partial class MathTermExtractor
             }
         }
 
-        var (textDef, mdDef, defLinks) = ExtractDefinition(defSectionBlocks, leadBlocks);
+        var (informalDef, mdInformalDef, informalLinks) = ExtractInformalDefinition(page, leadBlocks);
+        var (formalDef, mdFormalDef, formalLinks) = ExtractFormalDefinition(defSectionBlocks, leadBlocks, kind);
         var (axioms, mdAxioms, axiomLinks) = ExtractAxioms(page, defSectionBlocks, leadBlocks);
         var (operations, mdOperations, opLinks) = ExtractOperations(page, defSectionBlocks, leadBlocks);
         var (glossOrLead, isFallbackToLead) = ExtractGlossOrLead(page, leadBlocks);
         var tocMarkdown = BuildTableOfContentsMarkdown(page.Sections);
 
-        var normalizedSelf = MathTerm.NormalizeKey(page.Title);
+        var hasFormal = !string.IsNullOrWhiteSpace(formalDef);
+        var hasAxioms = axioms.Count > 0;
+        var definitionForm = (hasFormal, hasAxioms) switch
+        {
+            (true, true) => DefinitionForm.FormalAndAxiomatised,
+            (true, false) => DefinitionForm.Formal,
+            (false, true) => DefinitionForm.Axiomatised,
+            (false, false) => DefinitionForm.InformalOnly
+        };
+
+        var normalizedSelf = MathsTerm.NormalizeKey(page.Title);
         var referencedTerms = new List<string>();
         var seenTerms = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { normalizedSelf };
 
@@ -78,7 +86,7 @@ public sealed partial class MathTermExtractor
         {
             foreach (var raw in titles)
             {
-                var norm = MathTerm.NormalizeKey(raw);
+                var norm = MathsTerm.NormalizeKey(raw);
                 if (_classifier.IsCandidateTermTitle(norm) && seenTerms.Add(norm))
                 {
                     referencedTerms.Add(norm);
@@ -86,9 +94,10 @@ public sealed partial class MathTermExtractor
             }
         }
 
-        AddCandidates(defLinks);
+        AddCandidates(formalLinks);
         AddCandidates(axiomLinks);
         AddCandidates(opLinks);
+        AddCandidates(informalLinks);
         AddCandidates(leadBlocks.Paragraphs.SelectMany(p => p.LinkedPageTitles));
 
         var displayName = WikipediaHtmlParser.CleanPlainText(WikipediaHtmlParser.StripTags(page.DisplayTitle));
@@ -97,15 +106,18 @@ public sealed partial class MathTermExtractor
             displayName = page.Title;
         }
 
-        return MathTerm.Create(
+        return MathsTerm.Create(
             kind: kind,
             pageTitle: normalizedSelf,
             displayName: displayName,
             wikipediaUrl: string.IsNullOrWhiteSpace(page.CanonicalUrl)
-                ? MathTerm.BuildWikipediaUrl(normalizedSelf)
+                ? MathsTerm.BuildWikipediaUrl(normalizedSelf)
                 : page.CanonicalUrl,
-            textDefinition: textDef,
-            markdownDefinition: mdDef,
+            informalDefinition: informalDef,
+            markdownInformalDefinition: mdInformalDef,
+            formalDefinition: formalDef,
+            markdownFormalDefinition: mdFormalDef,
+            definitionForm: definitionForm,
             axioms: axioms,
             markdownAxioms: mdAxioms,
             operations: operations,
@@ -119,6 +131,26 @@ public sealed partial class MathTermExtractor
             classificationConfidence: classificationConfidence,
             classificationSource: classificationSource);
     }
+
+    /// <summary>Checks whether a page has extractable defining axioms (used by classifiers to identify structures).</summary>
+    public bool HasDefiningAxioms(WikipediaPageContent page)
+    {
+        var leadHtml = WikipediaHtmlParser.ExtractLeadHtml(page.HtmlContent, page.Sections);
+        var leadBlocks = WikipediaHtmlParser.ParseBlocks(leadHtml);
+        var defIdx = FindDefinitionSectionIndex(page.Sections);
+        WikipediaHtmlParser.SectionBlocks? defBlocks = null;
+        if (defIdx >= 0)
+        {
+            var html = WikipediaHtmlParser.ExtractSectionHtml(page.HtmlContent, page.Sections, defIdx, includeSubsections: true);
+            defBlocks = WikipediaHtmlParser.ParseBlocks(html);
+        }
+
+        var (axioms, _, _) = ExtractAxioms(page, defBlocks, leadBlocks);
+        return axioms.Count > 0;
+    }
+
+    public bool HasFormalDefinitionSection(WikipediaPageContent page) =>
+        FindDefinitionSectionIndex(page.Sections) >= 0;
 
     public static string BuildTableOfContentsMarkdown(IReadOnlyList<WikipediaSection> sections)
     {
@@ -152,7 +184,6 @@ public sealed partial class MathTermExtractor
 
     private static int FindDefinitionSectionIndex(IReadOnlyList<WikipediaSection> sections)
     {
-        // Prefer exact "Definition" or "Formal definition" subsection first (e.g., Group -> 1.2 Definition, Metric space -> 1.2 Definition)
         for (var i = 0; i < sections.Count; i++)
         {
             var line = WikipediaHtmlParser.CleanPlainText(WikipediaHtmlParser.StripTags(sections[i].Line));
@@ -164,7 +195,6 @@ public sealed partial class MathTermExtractor
             }
         }
 
-        // Next match headings starting with "Definition" (e.g. "Definition and basic properties", "Definition and examples")
         for (var i = 0; i < sections.Count; i++)
         {
             var line = WikipediaHtmlParser.CleanPlainText(WikipediaHtmlParser.StripTags(sections[i].Line));
@@ -177,15 +207,44 @@ public sealed partial class MathTermExtractor
         return -1;
     }
 
-    private static (string Plain, string Markdown, List<string> Links) ExtractDefinition(
-        WikipediaHtmlParser.SectionBlocks? defSectionBlocks,
+    private static (string Plain, string Markdown, List<string> Links) ExtractInformalDefinition(
+        WikipediaPageContent page,
         WikipediaHtmlParser.SectionBlocks leadBlocks)
+    {
+        // Prefer an explicit "Informal definition" / "Motivation" / "Overview" section if present
+        for (var i = 0; i < page.Sections.Count; i++)
+        {
+            var line = WikipediaHtmlParser.CleanPlainText(WikipediaHtmlParser.StripTags(page.Sections[i].Line));
+            if (InformalSectionHeadingRegex().IsMatch(line))
+            {
+                var html = WikipediaHtmlParser.ExtractSectionHtml(page.HtmlContent, page.Sections, i, includeSubsections: false);
+                var blocks = WikipediaHtmlParser.ParseBlocks(html);
+                if (blocks.Paragraphs.Count > 0)
+                {
+                    var p = blocks.Paragraphs[0];
+                    return (p.PlainText, p.MarkdownText, [.. p.LinkedPageTitles]);
+                }
+            }
+        }
+
+        if (leadBlocks.Paragraphs.Count > 0)
+        {
+            var leadPara = leadBlocks.Paragraphs.FirstOrDefault(p => !IsMetaNotationNote(p.PlainText)) ?? leadBlocks.Paragraphs[0];
+            return (leadPara.PlainText, leadPara.MarkdownText, [.. leadPara.LinkedPageTitles]);
+        }
+
+        return (string.Empty, string.Empty, []);
+    }
+
+    private static (string Plain, string Markdown, List<string> Links) ExtractFormalDefinition(
+        WikipediaHtmlParser.SectionBlocks? defSectionBlocks,
+        WikipediaHtmlParser.SectionBlocks leadBlocks,
+        TermKind kind)
     {
         var candidateParagraphs = new List<WikipediaHtmlParser.ExtractedText>();
 
         if (defSectionBlocks is not null && defSectionBlocks.Paragraphs.Count > 0)
         {
-            // Skip meta-intro paragraphs like "In this article, vectors are represented in boldface..."
             foreach (var p in defSectionBlocks.Paragraphs)
             {
                 if (IsMetaNotationNote(p.PlainText) && defSectionBlocks.Paragraphs.Count > 1)
@@ -194,7 +253,6 @@ public sealed partial class MathTermExtractor
                 }
 
                 candidateParagraphs.Add(p);
-                // Usually the first substantive paragraph (or two if short) contains the core definition
                 if (candidateParagraphs.Count >= 1 && p.PlainText.Length >= 80)
                 {
                     break;
@@ -206,10 +264,18 @@ public sealed partial class MathTermExtractor
                 }
             }
         }
-
-        if (candidateParagraphs.Count == 0 && leadBlocks.Paragraphs.Count > 0)
+        else if (kind != TermKind.InformalObject && leadBlocks.Paragraphs.Count > 0)
         {
-            candidateParagraphs.Add(leadBlocks.Paragraphs[0]);
+            var lead = leadBlocks.Paragraphs.FirstOrDefault(p => !IsMetaNotationNote(p.PlainText)) ?? leadBlocks.Paragraphs[0];
+            if (LooksLikeFormalDefinition(lead.PlainText))
+            {
+                candidateParagraphs.Add(lead);
+            }
+        }
+
+        if (candidateParagraphs.Count == 0)
+        {
+            return (string.Empty, string.Empty, []);
         }
 
         var plain = string.Join("\n\n", candidateParagraphs.Select(p => p.PlainText));
@@ -221,6 +287,9 @@ public sealed partial class MathTermExtractor
 
         return (plain, md, links);
     }
+
+    private static bool LooksLikeFormalDefinition(string text) =>
+        FormalDefinitionLeadRegex().IsMatch(text);
 
     private static bool IsMetaNotationNote(string text) =>
         text.StartsWith("In this article", StringComparison.OrdinalIgnoreCase) ||
@@ -234,11 +303,10 @@ public sealed partial class MathTermExtractor
     {
         var extractedItems = new List<WikipediaHtmlParser.ExtractedText>();
 
-        // 1. Check dedicated "Axioms" / "Postulates" section if present
         for (var i = 0; i < page.Sections.Count; i++)
         {
             var line = WikipediaHtmlParser.CleanPlainText(WikipediaHtmlParser.StripTags(page.Sections[i].Line));
-            if (line.Contains("Axiom", StringComparison.OrdinalIgnoreCase) &&
+            if (AxiomSectionHeadingRegex().IsMatch(line) &&
                 !line.Contains("consequence", StringComparison.OrdinalIgnoreCase) &&
                 !line.Contains("relaxed", StringComparison.OrdinalIgnoreCase))
             {
@@ -253,14 +321,11 @@ public sealed partial class MathTermExtractor
             }
         }
 
-        // 2. Otherwise inspect the Definition section for a paragraph cueing axioms/requirements/conditions
-        //    followed immediately by <dl>, <ol>, <ul>, or <table class="wikitable">
         if (extractedItems.Count == 0 && defSectionBlocks is not null)
         {
             extractedItems.AddRange(ExtractCuedItems(defSectionBlocks, AxiomCueRegex(), includeTables: true));
         }
 
-        // 3. Fallback: check the lead section for an explicit axiom cue + list/dl/table
         if (extractedItems.Count == 0)
         {
             extractedItems.AddRange(ExtractCuedItems(leadBlocks, AxiomCueRegex(), includeTables: true));
@@ -276,7 +341,6 @@ public sealed partial class MathTermExtractor
     {
         var extractedItems = new List<WikipediaHtmlParser.ExtractedText>();
 
-        // 1. Check dedicated "Operations" / "Basic operations" / "Algebraic operations" section
         for (var i = 0; i < page.Sections.Count; i++)
         {
             var line = WikipediaHtmlParser.CleanPlainText(WikipediaHtmlParser.StripTags(page.Sections[i].Line));
@@ -299,14 +363,11 @@ public sealed partial class MathTermExtractor
             }
         }
 
-        // 2. Inspect Definition section for list/dl items explicitly defining operations
-        //    (e.g., Vector space: "The binary operation, called vector addition...", "The binary function, called scalar multiplication...")
         if (extractedItems.Count == 0 && defSectionBlocks is not null)
         {
             extractedItems.AddRange(ExtractOperationItemsFromBlocks(defSectionBlocks));
         }
 
-        // 3. Inspect Lead section for explicit operation list/mentions if still empty
         if (extractedItems.Count == 0)
         {
             extractedItems.AddRange(ExtractOperationItemsFromBlocks(leadBlocks));
@@ -320,7 +381,6 @@ public sealed partial class MathTermExtractor
     {
         var results = new List<WikipediaHtmlParser.ExtractedText>();
 
-        // Check if any list/definition-list items describe operations (e.g. "binary operation", "scalar multiplication", "addition", "multiplication")
         for (var i = 0; i < blocks.OrderedBlocks.Count; i++)
         {
             var blk = blocks.OrderedBlocks[i];
@@ -328,7 +388,6 @@ public sealed partial class MathTermExtractor
                 WikipediaHtmlParser.BlockKind.OrderedList or
                 WikipediaHtmlParser.BlockKind.DefinitionList)
             {
-                // Skip blocks explicitly cued as axioms
                 if (i > 0 &&
                     blocks.OrderedBlocks[i - 1].Kind == WikipediaHtmlParser.BlockKind.Paragraph &&
                     AxiomCueRegex().IsMatch(blocks.OrderedBlocks[i - 1].Items[0].PlainText) &&
@@ -352,8 +411,6 @@ public sealed partial class MathTermExtractor
             return results;
         }
 
-        // If no structured list of operations, look for explicit inline operation definitions in paragraphs
-        // (e.g. Group: "together with a binary operation on G, here denoted '·', that combines any two elements...")
         foreach (var p in blocks.Paragraphs)
         {
             var sentences = SplitSentences(p.PlainText, p.MarkdownText, p.LinkedPageTitles);
@@ -394,7 +451,6 @@ public sealed partial class MathTermExtractor
                 continue;
             }
 
-            // Collect immediately following list / definition list / table blocks
             var candidate = new List<WikipediaHtmlParser.ExtractedText>();
             for (var j = i + 1; j < blocks.OrderedBlocks.Count; j++)
             {
@@ -412,7 +468,7 @@ public sealed partial class MathTermExtractor
                 }
             }
 
-            // Skip list blocks that actually define operations (e.g. Vector space lists vector addition
+            // Skip list blocks that define operations (e.g. Vector space lists vector addition
             // and scalar multiplication between the intro paragraph and the 8-axiom table)
             if (candidate.Count > 0 &&
                 !candidate.All(item => OperationDefinitionLeadRegex().IsMatch(item.PlainText)))
@@ -428,21 +484,9 @@ public sealed partial class MathTermExtractor
     private static List<WikipediaHtmlParser.ExtractedText> ExtractStructuredListOrTable(
         WikipediaHtmlParser.SectionBlocks blocks)
     {
-        if (blocks.DefinitionItems.Count > 0)
-        {
-            return [.. blocks.DefinitionItems];
-        }
-
-        if (blocks.ListItems.Count > 0)
-        {
-            return [.. blocks.ListItems];
-        }
-
-        if (blocks.TableRows.Count > 0)
-        {
-            return [.. blocks.TableRows];
-        }
-
+        if (blocks.DefinitionItems.Count > 0) return [.. blocks.DefinitionItems];
+        if (blocks.ListItems.Count > 0) return [.. blocks.ListItems];
+        if (blocks.TableRows.Count > 0) return [.. blocks.TableRows];
         return [];
     }
 
@@ -473,7 +517,6 @@ public sealed partial class MathTermExtractor
         WikipediaPageContent page,
         WikipediaHtmlParser.SectionBlocks leadBlocks)
     {
-        // 1. Check for an explicit "Alternative definition(s)" / "Alternate definition(s)" / "Informal definition" section
         for (var i = 0; i < page.Sections.Count; i++)
         {
             var line = WikipediaHtmlParser.CleanPlainText(WikipediaHtmlParser.StripTags(page.Sections[i].Line));
@@ -493,14 +536,12 @@ public sealed partial class MathTermExtractor
             }
         }
 
-        // 2. Check for Wikipedia short explanatory gloss (<div class="shortdescription">)
         var gloss = WikipediaHtmlParser.ExtractShortDescription(page.HtmlContent);
         if (!string.IsNullOrWhiteSpace(gloss))
         {
             return (gloss, false);
         }
 
-        // Fallback: entire lead section before the first ToC heading
         var fullLead = string.Join("\n\n", leadBlocks.Paragraphs.Select(p => p.PlainText));
         return (fullLead, true);
     }
@@ -510,7 +551,6 @@ public sealed partial class MathTermExtractor
         string markdown,
         IReadOnlyList<string> links)
     {
-        // Keep full paragraph as single item if concise; otherwise extract matching sentences
         if (plain.Length <= 320)
         {
             return [new WikipediaHtmlParser.ExtractedText(plain, markdown, links, links.Count > 0)];
@@ -536,7 +576,16 @@ public sealed partial class MathTermExtractor
         return results;
     }
 
-    [GeneratedRegex(@"\b(axioms?|postulates?|conditions?|requirements?)\b.*\b(satisfied|satisfy|obey|hold|following|below|listed)\b|\b(following|these)\b.*\b(axioms?|postulates?|conditions?|requirements?)\b", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^(Informal\s+definition|Informal\s+overview|Motivation|Intuitive\s+definition)$", RegexOptions.IgnoreCase)]
+    private static partial Regex InformalSectionHeadingRegex();
+
+    [GeneratedRegex(@"\b(is defined as|is the set\b|is a set\b|is an ordered pair|is a polynomial equation|is a relation of the form|is a binary (relation|operation|function)|is a number that can be expressed as|is called a .* if\b|consisting of all points|is a part of a straight line|is a locally ringed space|is a coordinate system that specifies|states that\b|is a proof (by|of)|is a statement that has been proven|is a function\b|is a mapping\b|is the number zero)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex FormalDefinitionLeadRegex();
+
+    [GeneratedRegex(@"\b(Axioms?|Postulates?|Formulation|Peano axioms)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex AxiomSectionHeadingRegex();
+
+    [GeneratedRegex(@"\b(axioms?|postulates?|conditions?|requirements?)\b.*\b(satisfied|satisfy|obey|hold|following|below|listed|formulated|are:)\b|\b(following|these)\b.*\b(axioms?|postulates?|conditions?|requirements?)\b", RegexOptions.IgnoreCase)]
     private static partial Regex AxiomCueRegex();
 
     [GeneratedRegex(@"^((Basic|Elementary|Algebraic|Arithmetic|Set|Vector|Matrix|Group|Ring|Field)\s+)?Operations?$", RegexOptions.IgnoreCase)]

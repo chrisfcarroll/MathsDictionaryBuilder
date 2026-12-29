@@ -7,21 +7,21 @@ namespace WikiMaths.ExternalRequiredAdapters.Sqlite;
 /// <summary>
 /// Replicates every write to two separate SQLite databases; reads prefer primary and fall back to secondary on failure.
 /// </summary>
-public sealed class DualSqliteMathDictionaryAdapter : IMathDictionaryStore
+public sealed class DualSqliteMathsDictionaryAdapter : IMathsDictionaryStore
 {
-    private readonly IMathDictionaryStore _primary;
-    private readonly IMathDictionaryStore _secondary;
+    private readonly IMathsDictionaryStore _primary;
+    private readonly IMathsDictionaryStore _secondary;
     private readonly string _primaryLocation;
     private readonly string _secondaryLocation;
     private readonly ILogger _logger;
 
-    public DualSqliteMathDictionaryAdapter(
+    public DualSqliteMathsDictionaryAdapter(
         string primaryDatabaseFilePath,
         string secondaryDatabaseFilePath,
         ILogger logger)
         : this(
-            new SqliteMathDictionaryStore(primaryDatabaseFilePath),
-            new SqliteMathDictionaryStore(secondaryDatabaseFilePath),
+            new SqliteMathsDictionaryStore(primaryDatabaseFilePath),
+            new SqliteMathsDictionaryStore(secondaryDatabaseFilePath),
             primaryDatabaseFilePath,
             secondaryDatabaseFilePath,
             logger)
@@ -36,9 +36,9 @@ public sealed class DualSqliteMathDictionaryAdapter : IMathDictionaryStore
         }
     }
 
-    public DualSqliteMathDictionaryAdapter(
-        IMathDictionaryStore primary,
-        IMathDictionaryStore secondary,
+    public DualSqliteMathsDictionaryAdapter(
+        IMathsDictionaryStore primary,
+        IMathsDictionaryStore secondary,
         string primaryLocation,
         string secondaryLocation,
         ILogger logger)
@@ -56,61 +56,61 @@ public sealed class DualSqliteMathDictionaryAdapter : IMathDictionaryStore
     public Task InitializeAsync(CancellationToken cancellationToken = default) =>
         WriteToBothAsync("Initialize", "schema", s => s.InitializeAsync(cancellationToken));
 
-    public Task UpsertTermAsync(MathTerm term, CancellationToken cancellationToken = default) =>
+    public Task UpsertTermAsync(MathsTerm term, CancellationToken cancellationToken = default) =>
         WriteToBothAsync("UpsertTerm", term.PageTitle, s => s.UpsertTermAsync(term, cancellationToken));
 
-    public Task<MathTerm?> GetTermAsync(string pageTitle, CancellationToken cancellationToken = default) =>
+    public Task<MathsTerm?> GetTermAsync(string pageTitle, CancellationToken cancellationToken = default) =>
         ReadWithFallbackAsync("GetTerm", pageTitle, s => s.GetTermAsync(pageTitle, cancellationToken));
 
-    public Task<IReadOnlyList<MathTerm>> GetAllTermsAsync(CancellationToken cancellationToken = default) =>
+    public Task<IReadOnlyList<MathsTerm>> GetAllTermsAsync(CancellationToken cancellationToken = default) =>
         ReadWithFallbackAsync("GetAllTerms", "*", s => s.GetAllTermsAsync(cancellationToken));
 
     public Task<int> CountTermsAsync(CancellationToken cancellationToken = default) =>
         ReadWithFallbackAsync("CountTerms", "*", s => s.CountTermsAsync(cancellationToken));
 
-    public Task UpsertAreaAsync(MathArea area, CancellationToken cancellationToken = default) =>
+    public Task UpsertAreaAsync(MathsArea area, CancellationToken cancellationToken = default) =>
         WriteToBothAsync("UpsertArea", area.Key, s => s.UpsertAreaAsync(area, cancellationToken));
 
-    public Task<MathArea?> GetAreaAsync(string areaKey, CancellationToken cancellationToken = default) =>
+    public Task<MathsArea?> GetAreaAsync(string areaKey, CancellationToken cancellationToken = default) =>
         ReadWithFallbackAsync("GetArea", areaKey, s => s.GetAreaAsync(areaKey, cancellationToken));
 
-    public Task<IReadOnlyList<MathArea>> GetAllAreasAsync(CancellationToken cancellationToken = default) =>
+    public Task<IReadOnlyList<MathsArea>> GetAllAreasAsync(CancellationToken cancellationToken = default) =>
         ReadWithFallbackAsync("GetAllAreas", "*", s => s.GetAllAreasAsync(cancellationToken));
 
     public Task<int> CountAreasAsync(CancellationToken cancellationToken = default) =>
         ReadWithFallbackAsync("CountAreas", "*", s => s.CountAreasAsync(cancellationToken));
 
-    public Task UpsertPersonAsync(MathPerson person, CancellationToken cancellationToken = default) =>
+    public Task UpsertPersonAsync(MathsPerson person, CancellationToken cancellationToken = default) =>
         WriteToBothAsync("UpsertPerson", person.PageTitle, s => s.UpsertPersonAsync(person, cancellationToken));
 
-    public Task<MathPerson?> GetPersonAsync(string pageTitle, CancellationToken cancellationToken = default) =>
+    public Task<MathsPerson?> GetPersonAsync(string pageTitle, CancellationToken cancellationToken = default) =>
         ReadWithFallbackAsync("GetPerson", pageTitle, s => s.GetPersonAsync(pageTitle, cancellationToken));
 
-    public Task<IReadOnlyList<MathPerson>> GetAllPeopleAsync(CancellationToken cancellationToken = default) =>
+    public Task<IReadOnlyList<MathsPerson>> GetAllPeopleAsync(CancellationToken cancellationToken = default) =>
         ReadWithFallbackAsync("GetAllPeople", "*", s => s.GetAllPeopleAsync(cancellationToken));
 
     public Task<int> CountPeopleAsync(CancellationToken cancellationToken = default) =>
         ReadWithFallbackAsync("CountPeople", "*", s => s.CountPeopleAsync(cancellationToken));
 
-    public Task UpsertPublicationAsync(MathPublication publication, CancellationToken cancellationToken = default) =>
+    public Task UpsertPublicationAsync(MathsPublication publication, CancellationToken cancellationToken = default) =>
         WriteToBothAsync("UpsertPublication", publication.PageTitle, s => s.UpsertPublicationAsync(publication, cancellationToken));
 
-    public Task<MathPublication?> GetPublicationAsync(string pageTitle, CancellationToken cancellationToken = default) =>
+    public Task<MathsPublication?> GetPublicationAsync(string pageTitle, CancellationToken cancellationToken = default) =>
         ReadWithFallbackAsync("GetPublication", pageTitle, s => s.GetPublicationAsync(pageTitle, cancellationToken));
 
-    public Task<IReadOnlyList<MathPublication>> GetAllPublicationsAsync(CancellationToken cancellationToken = default) =>
+    public Task<IReadOnlyList<MathsPublication>> GetAllPublicationsAsync(CancellationToken cancellationToken = default) =>
         ReadWithFallbackAsync("GetAllPublications", "*", s => s.GetAllPublicationsAsync(cancellationToken));
 
     public Task<int> CountPublicationsAsync(CancellationToken cancellationToken = default) =>
         ReadWithFallbackAsync("CountPublications", "*", s => s.CountPublicationsAsync(cancellationToken));
 
-    public Task UpsertOtherTopicAsync(OtherMathTopic topic, CancellationToken cancellationToken = default) =>
+    public Task UpsertOtherTopicAsync(OtherMathsTopic topic, CancellationToken cancellationToken = default) =>
         WriteToBothAsync("UpsertOtherTopic", topic.PageTitle, s => s.UpsertOtherTopicAsync(topic, cancellationToken));
 
-    public Task<OtherMathTopic?> GetOtherTopicAsync(string pageTitle, CancellationToken cancellationToken = default) =>
+    public Task<OtherMathsTopic?> GetOtherTopicAsync(string pageTitle, CancellationToken cancellationToken = default) =>
         ReadWithFallbackAsync("GetOtherTopic", pageTitle, s => s.GetOtherTopicAsync(pageTitle, cancellationToken));
 
-    public Task<IReadOnlyList<OtherMathTopic>> GetAllOtherTopicsAsync(CancellationToken cancellationToken = default) =>
+    public Task<IReadOnlyList<OtherMathsTopic>> GetAllOtherTopicsAsync(CancellationToken cancellationToken = default) =>
         ReadWithFallbackAsync("GetAllOtherTopics", "*", s => s.GetAllOtherTopicsAsync(cancellationToken));
 
     public Task<int> CountOtherTopicsAsync(CancellationToken cancellationToken = default) =>
@@ -143,7 +143,6 @@ public sealed class DualSqliteMathDictionaryAdapter : IMathDictionaryStore
             return primaryBookmark;
         }
 
-        // If primary had no bookmark yet (e.g., fresh file), check secondary in case of recovery
         try
         {
             return await _secondary.LoadBookmarkAsync(cancellationToken).ConfigureAwait(false);
@@ -164,7 +163,7 @@ public sealed class DualSqliteMathDictionaryAdapter : IMathDictionaryStore
     private async Task WriteToBothAsync(
         string operation,
         string entityKey,
-        Func<IMathDictionaryStore, Task> action)
+        Func<IMathsDictionaryStore, Task> action)
     {
         Exception? primaryEx = null;
         Exception? secondaryEx = null;
@@ -209,21 +208,14 @@ public sealed class DualSqliteMathDictionaryAdapter : IMathDictionaryStore
                 secondaryEx);
         }
 
-        if (primaryEx is not null)
-        {
-            throw primaryEx;
-        }
-
-        if (secondaryEx is not null)
-        {
-            throw secondaryEx;
-        }
+        if (primaryEx is not null) throw primaryEx;
+        if (secondaryEx is not null) throw secondaryEx;
     }
 
     private async Task<T> ReadWithFallbackAsync<T>(
         string operation,
         string entityKey,
-        Func<IMathDictionaryStore, Task<T>> action)
+        Func<IMathsDictionaryStore, Task<T>> action)
     {
         try
         {

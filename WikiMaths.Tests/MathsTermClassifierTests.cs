@@ -5,9 +5,9 @@ using Xunit;
 
 namespace WikiMaths.Tests;
 
-public sealed class MathTermClassifierTests
+public sealed class MathsTermClassifierTests
 {
-    private readonly MathTermClassifier _classifier = new();
+    private readonly MathsTermClassifier _classifier = new();
     private readonly FakeWikipediaAdapter _fixtures = FakeWikipediaAdapter.LoadAllRealFixtures();
 
     [Theory]
@@ -41,7 +41,10 @@ public sealed class MathTermClassifierTests
     [InlineData("Set (mathematics)")]
     [InlineData("Binary operation")]
     [InlineData("Field (mathematics)")]
-    public void IsMathematicalPage_RealMathFixtures_ReturnsTrue(string fixtureTitle)
+    [InlineData("Number")]
+    [InlineData("Natural number")]
+    [InlineData("Peano axioms")]
+    public void IsMathematicalPage_RealMathsFixtures_ReturnsTrue(string fixtureTitle)
     {
         var page = _fixtures.GetRequiredFixture(fixtureTitle);
         Assert.True(_classifier.IsMathematicalPage(page));
@@ -64,7 +67,7 @@ public sealed class MathTermClassifierTests
     }
 
     [Fact]
-    public void IsMathematicalPage_NonMathPage_ReturnsFalse()
+    public void IsMathematicalPage_NonMathsPage_ReturnsFalse()
     {
         var city = new WikipediaPageContent(
             PageId: 501,

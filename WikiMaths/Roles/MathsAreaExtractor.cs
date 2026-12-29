@@ -2,31 +2,30 @@ using WikiMaths.Models;
 
 namespace WikiMaths.Roles;
 
-public sealed class MathAreaExtractor
+public sealed class MathsAreaExtractor
 {
-    private readonly MathTermClassifier _classifier;
+    private readonly MathsTermClassifier _classifier;
 
-    public MathAreaExtractor(MathTermClassifier classifier)
+    public MathsAreaExtractor(MathsTermClassifier classifier)
     {
         _classifier = classifier;
     }
 
     /// <summary>
     /// Extracts direct child subheadings under <paramref name="sectionAnchor"/> (or the section itself if it has none)
-    /// as <see cref="MathArea"/> records with top-level descriptions and candidate base terms.
+    /// as <see cref="MathsArea"/> records with top-level descriptions and candidate base terms.
     /// </summary>
-    public IReadOnlyList<MathArea> ExtractAreasFromSection(
+    public IReadOnlyList<MathsArea> ExtractAreasFromSection(
         WikipediaPageContent page,
         string? sectionAnchor,
         DateTimeOffset? scrapedAtUtc = null)
     {
         ArgumentNullException.ThrowIfNull(page);
         var timestamp = scrapedAtUtc ?? DateTimeOffset.UtcNow;
-        var results = new List<MathArea>();
+        var results = new List<MathsArea>();
 
         if (string.IsNullOrWhiteSpace(sectionAnchor))
         {
-            // Whole page treated as a single area
             results.Add(BuildSingleAreaFromLead(page, timestamp));
             return results;
         }
@@ -55,7 +54,6 @@ public sealed class MathAreaExtractor
             }
         }
 
-        // If the target section has no subheadings, treat the target section itself as an area
         if (childIndices.Count == 0)
         {
             childIndices.Add(parentIdx);
@@ -77,12 +75,12 @@ public sealed class MathAreaExtractor
             var areaName = WikipediaHtmlParser.CleanPlainText(WikipediaHtmlParser.StripTags(sec.Line));
 
             var baseTerms = CollectBaseTerms(hatnotes, blocks, areaName);
-            var mainArticle = hatnotes.Count > 0 ? MathTerm.NormalizeKey(hatnotes[0]) : null;
-            var url = $"{MathTerm.BuildWikipediaUrl(page.Title)}#{sec.Anchor}";
+            var mainArticle = hatnotes.Count > 0 ? MathsTerm.NormalizeKey(hatnotes[0]) : null;
+            var url = $"{MathsTerm.BuildWikipediaUrl(page.Title)}#{sec.Anchor}";
 
-            results.Add(new MathArea(
+            results.Add(new MathsArea(
                 Name: areaName,
-                SourcePageTitle: MathTerm.NormalizeKey(page.Title),
+                SourcePageTitle: MathsTerm.NormalizeKey(page.Title),
                 SectionAnchor: sec.Anchor,
                 MainArticleTitle: mainArticle,
                 WikipediaUrl: url,
@@ -94,16 +92,16 @@ public sealed class MathAreaExtractor
         return results;
     }
 
-    private MathArea BuildSingleAreaFromLead(WikipediaPageContent page, DateTimeOffset timestamp)
+    private MathsArea BuildSingleAreaFromLead(WikipediaPageContent page, DateTimeOffset timestamp)
     {
         var leadHtml = WikipediaHtmlParser.ExtractLeadHtml(page.HtmlContent, page.Sections);
         var hatnotes = WikipediaHtmlParser.ExtractHatnoteArticleTitles(leadHtml);
         var blocks = WikipediaHtmlParser.ParseBlocks(leadHtml);
         var description = string.Join("\n\n", blocks.Paragraphs.Select(p => p.PlainText));
-        var areaName = MathTerm.NormalizeKey(page.Title);
+        var areaName = MathsTerm.NormalizeKey(page.Title);
         var baseTerms = CollectBaseTerms(hatnotes, blocks, areaName);
 
-        return new MathArea(
+        return new MathsArea(
             Name: areaName,
             SourcePageTitle: areaName,
             SectionAnchor: string.Empty,
@@ -124,14 +122,13 @@ public sealed class MathAreaExtractor
 
         void TryAdd(string title)
         {
-            var norm = MathTerm.NormalizeKey(title);
+            var norm = MathsTerm.NormalizeKey(title);
             if (_classifier.IsCandidateTermTitle(norm) && seen.Add(norm))
             {
                 baseTerms.Add(norm);
             }
         }
 
-        // Main article links from hatnotes are top-priority base terms/seeds
         foreach (var h in hatnotes)
         {
             TryAdd(h);
@@ -153,8 +150,6 @@ public sealed class MathAreaExtractor
             }
         }
 
-        // Avoid excluding the area's own concept page (e.g., "Number theory" is a real page),
-        // so we keep hatnote main article in BaseTerms. Ensure non-empty fallback if areaName itself is valid.
         if (baseTerms.Count == 0 && _classifier.IsCandidateTermTitle(areaName))
         {
             baseTerms.Add(areaName);

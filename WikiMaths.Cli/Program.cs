@@ -82,17 +82,17 @@ public static class Program
 
         using var rateLimiter = new WikipediaRateLimiter(TimeSpan.FromMilliseconds(rateLimitMs));
         using var wikipedia = new WikipediaApiAdapter(config.Wikipedia, rateLimiter, logger);
-        await using var store = new DualSqliteMathDictionaryAdapter(db1Path, db2Path, logger);
+        await using var store = new DualSqliteMathsDictionaryAdapter(db1Path, db2Path, logger);
 
-        var baseClassifier = new MathTermClassifier();
+        var baseClassifier = new MathsTermClassifier();
         var pageClassifier = PageClassifierFactory.Create(config.Classifier, baseClassifier, workingDirectory, logger);
 
         IProgressObserver observer = cli.UseStdout
             ? new StdoutProgressObserver(Console.Out)
             : new ConsoleProgressDisplay(Console.Out, useAnsiCursorRewrite: !Console.IsOutputRedirected);
 
-        var areaExtractor = new MathAreaExtractor(baseClassifier);
-        var termExtractor = new MathTermExtractor(baseClassifier);
+        var areaExtractor = new MathsAreaExtractor(baseClassifier);
+        var termExtractor = new MathsTermExtractor(baseClassifier);
         var entityExtractor = new DomainEntityExtractor(baseClassifier);
 
         IDictionaryBuilder builder = new DictionaryBuilderRole(

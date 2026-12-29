@@ -5,21 +5,25 @@ using Xunit;
 
 namespace WikiMaths.Tests;
 
-public sealed class MathTermExtractorTests
+public sealed class MathsTermExtractorTests
 {
     private readonly FakeWikipediaAdapter _fixtures = FakeWikipediaAdapter.LoadAllRealFixtures();
-    private readonly MathTermExtractor _extractor = new(new MathTermClassifier());
+    private readonly MathsTermExtractor _extractor = new(new MathsTermClassifier());
 
     [Fact]
-    public void Extract_GroupRealFixture_ExtractsDefinitionAxiomsOperationsGlossAndToc()
+    public void Extract_GroupRealFixture_ExtractsInformalFormalAxiomsOperationsGlossAndToc()
     {
         var page = _fixtures.GetRequiredFixture("Group (mathematics)");
 
-        var term = _extractor.Extract(page, ["Algebra"]);
+        var term = _extractor.Extract(page, ["Algebra"], kind: TermKind.Structure);
 
+        Assert.IsType<MathsStructure>(term);
         Assert.Equal("Group (mathematics)", term.PageTitle);
-        Assert.Contains("set", term.TextDefinition, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("binary operation", term.TextDefinition, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(DefinitionForm.FormalAndAxiomatised, term.DefinitionForm);
+        Assert.False(term.IsInformalOnly);
+        Assert.False(string.IsNullOrWhiteSpace(term.InformalDefinition));
+        Assert.Contains("set", term.FormalDefinition, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("binary operation", term.FormalDefinition, StringComparison.OrdinalIgnoreCase);
 
         Assert.Contains("[set](https://en.wikipedia.org/wiki/Set_(mathematics))", term.MarkdownDefinition);
         Assert.Contains("[binary operation](https://en.wikipedia.org/wiki/Binary_operation)", term.MarkdownDefinition);
@@ -45,12 +49,42 @@ public sealed class MathTermExtractorTests
     }
 
     [Fact]
+    public void Extract_NumberRealFixture_CapturesInformalOnlyWithoutFormalDefinition()
+    {
+        var page = _fixtures.GetRequiredFixture("Number");
+
+        var term = _extractor.Extract(page, ["Number theory"], kind: TermKind.InformalObject);
+
+        Assert.IsType<InformalMathsObject>(term);
+        Assert.Equal(DefinitionForm.InformalOnly, term.DefinitionForm);
+        Assert.True(term.IsInformalOnly);
+        Assert.Contains("count, measure", term.InformalDefinition, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("](https://en.wikipedia.org/wiki/", term.MarkdownInformalDefinition);
+        Assert.Empty(term.FormalDefinition);
+        Assert.Empty(term.Axioms);
+    }
+
+    [Fact]
+    public void Extract_NaturalNumberRealFixture_CapturesInformalAndPeanoAxioms()
+    {
+        var page = _fixtures.GetRequiredFixture("Natural number");
+
+        var term = _extractor.Extract(page, ["Number theory"], kind: TermKind.Structure);
+
+        Assert.IsType<MathsStructure>(term);
+        Assert.False(string.IsNullOrWhiteSpace(term.InformalDefinition));
+        Assert.NotEmpty(term.Axioms);
+        Assert.True(term.DefinitionForm is DefinitionForm.Axiomatised or DefinitionForm.FormalAndAxiomatised);
+    }
+
+    [Fact]
     public void Extract_VectorSpaceRealFixture_ExtractsTableAxiomsAndListOperations()
     {
         var page = _fixtures.GetRequiredFixture("Vector space");
 
-        var term = _extractor.Extract(page, ["Algebra"]);
+        var term = _extractor.Extract(page, ["Algebra"], kind: TermKind.Structure);
 
+        Assert.IsType<MathsStructure>(term);
         Assert.Contains("field", term.TextDefinition, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("https://en.wikipedia.org/wiki/Field_(mathematics)", term.MarkdownDefinition);
 
@@ -73,7 +107,7 @@ public sealed class MathTermExtractorTests
     [Fact]
     public void Extract_MetricSpaceAndRingAndFieldRealFixtures_ExtractStructuredFields()
     {
-        var metric = _extractor.Extract(_fixtures.GetRequiredFixture("Metric space"));
+        var metric = _extractor.Extract(_fixtures.GetRequiredFixture("Metric space"), kind: TermKind.Structure);
         Assert.Contains("ordered pair", metric.TextDefinition, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("metric", metric.TextDefinition, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("distance", metric.GlossOrLeadSection, StringComparison.OrdinalIgnoreCase);
@@ -81,26 +115,28 @@ public sealed class MathTermExtractorTests
         Assert.NotEmpty(metric.Axioms);
         Assert.Contains("- Definition and illustration", metric.TableOfContentsMarkdown);
 
-        var ring = _extractor.Extract(_fixtures.GetRequiredFixture("Ring (mathematics)"));
+        var ring = _extractor.Extract(_fixtures.GetRequiredFixture("Ring (mathematics)"), kind: TermKind.Structure);
         Assert.Contains("addition", ring.TextDefinition, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("multiplication", ring.TextDefinition, StringComparison.OrdinalIgnoreCase);
         Assert.NotEmpty(ring.Axioms);
         Assert.Contains("Algebraic structure", ring.GlossOrLeadSection, StringComparison.OrdinalIgnoreCase);
 
-        var field = _extractor.Extract(_fixtures.GetRequiredFixture("Field (mathematics)"));
+        var field = _extractor.Extract(_fixtures.GetRequiredFixture("Field (mathematics)"), kind: TermKind.Structure);
         Assert.Contains("addition", field.TextDefinition, StringComparison.OrdinalIgnoreCase);
         Assert.NotEmpty(field.Axioms);
-        // Field has both shortdescription and an "Alternative definitions" section
         Assert.False(field.IsGlossFallbackToLead);
         Assert.False(string.IsNullOrWhiteSpace(field.GlossOrLeadSection));
     }
 
     [Fact]
-    public void Extract_PrimeNumberRealFixture_HandlesTermWithoutAxioms()
+    public void Extract_PrimeNumberRealFixture_HandlesDefinedObjectWithoutAxioms()
     {
-        var prime = _extractor.Extract(_fixtures.GetRequiredFixture("Prime number"));
+        var prime = _extractor.Extract(_fixtures.GetRequiredFixture("Prime number"), kind: TermKind.DefinedObject);
 
-        Assert.Contains("natural number", prime.TextDefinition, StringComparison.OrdinalIgnoreCase);
+        Assert.IsType<DefinedMathsObject>(prime);
+        Assert.Equal(DefinitionForm.Formal, prime.DefinitionForm);
+        Assert.False(string.IsNullOrWhiteSpace(prime.InformalDefinition));
+        Assert.Contains("natural number", prime.FormalDefinition, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("](https://en.wikipedia.org/wiki/", prime.MarkdownDefinition);
         Assert.Empty(prime.Axioms);
         Assert.Empty(prime.MarkdownAxioms);
@@ -130,7 +166,7 @@ public sealed class MathTermExtractorTests
             Categories: ["Algebraic structures"],
             InternalLinks: ["Set (mathematics)"]);
 
-        var term = _extractor.Extract(page);
+        var term = _extractor.Extract(page, kind: TermKind.Structure);
 
         Assert.True(term.IsGlossFallbackToLead);
         Assert.Contains("most general algebraic structure", term.GlossOrLeadSection);
@@ -138,7 +174,7 @@ public sealed class MathTermExtractorTests
     }
 
     [Fact]
-    public void Extract_AxiomsWithoutWikiLinks_LeavesMarkdownAxiomsEmptyPerSpec4121()
+    public void Extract_AxiomsWithoutWikiLinks_LeavesMarkdownAxiomsEmpty()
     {
         var html = """
             <div class="mw-parser-output">
@@ -161,7 +197,7 @@ public sealed class MathTermExtractorTests
             Categories: ["Mathematics"],
             InternalLinks: []);
 
-        var term = _extractor.Extract(page);
+        var term = _extractor.Extract(page, kind: TermKind.Structure);
 
         Assert.Equal(2, term.Axioms.Count);
         Assert.Empty(term.MarkdownAxioms);

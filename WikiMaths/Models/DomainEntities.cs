@@ -1,6 +1,6 @@
 namespace WikiMaths.Models;
 
-public sealed record MathPerson(
+public sealed record MathsPerson(
     string PageTitle,
     string Name,
     string WikipediaUrl,
@@ -8,7 +8,7 @@ public sealed record MathPerson(
     IReadOnlyList<string> RelatedDomainTitles,
     DateTimeOffset ScrapedAtUtc);
 
-public sealed record MathPublication(
+public sealed record MathsPublication(
     string PageTitle,
     string Title,
     string WikipediaUrl,
@@ -16,7 +16,7 @@ public sealed record MathPublication(
     IReadOnlyList<string> RelatedDomainTitles,
     DateTimeOffset ScrapedAtUtc);
 
-public sealed record OtherMathTopic(
+public sealed record OtherMathsTopic(
     string PageTitle,
     string Title,
     string WikipediaUrl,

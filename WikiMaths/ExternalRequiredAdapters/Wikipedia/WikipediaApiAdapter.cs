@@ -226,14 +226,14 @@ public sealed class WikipediaApiAdapter : IWikipediaGateway, IDisposable
             .Select(l => l.Title!)
             .ToList() ?? [];
 
-        var canonicalTitle = MathTerm.NormalizeKey(
+        var canonicalTitle = MathsTerm.NormalizeKey(
             string.IsNullOrWhiteSpace(payload.Title) ? requestedTitle : payload.Title);
 
         return new WikipediaPageContent(
             PageId: payload.PageId,
             Title: canonicalTitle,
             DisplayTitle: payload.DisplayTitle ?? canonicalTitle,
-            CanonicalUrl: MathTerm.BuildWikipediaUrl(canonicalTitle),
+            CanonicalUrl: MathsTerm.BuildWikipediaUrl(canonicalTitle),
             HtmlContent: payload.Text ?? string.Empty,
             Sections: sections,
             Categories: categories,

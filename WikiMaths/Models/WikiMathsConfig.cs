@@ -75,7 +75,7 @@ public sealed class SeedConfig
         var kind = Enum.TryParse<SeedKind>(Kind, ignoreCase: true, out var parsed)
             ? parsed
             : SeedKind.AreaList;
-        return new SeedPageFragment(MathTerm.NormalizeKey(PageTitle), SectionAnchor, kind);
+        return new SeedPageFragment(MathsTerm.NormalizeKey(PageTitle), SectionAnchor, kind);
     }
 }
 

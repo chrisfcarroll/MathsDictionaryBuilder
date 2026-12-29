@@ -9,7 +9,7 @@ public static class PageClassifierFactory
 {
     public static IPageClassifier Create(
         ClassifierConfig config,
-        MathTermClassifier baseClassifier,
+        MathsTermClassifier baseClassifier,
         string baseDirectory,
         ILogger logger)
     {

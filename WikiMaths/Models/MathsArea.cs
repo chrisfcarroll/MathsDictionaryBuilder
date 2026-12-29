@@ -1,6 +1,6 @@
 namespace WikiMaths.Models;
 
-public sealed record MathArea(
+public sealed record MathsArea(
     string Name,
     string SourcePageTitle,
     string SectionAnchor,
@@ -10,5 +10,5 @@ public sealed record MathArea(
     IReadOnlyList<string> BaseTerms,
     DateTimeOffset ScrapedAtUtc)
 {
-    public string Key => $"{MathTerm.NormalizeKey(SourcePageTitle)}#{SectionAnchor}";
+    public string Key => $"{MathsTerm.NormalizeKey(SourcePageTitle)}#{SectionAnchor}";
 }

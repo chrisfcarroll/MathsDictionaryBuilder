@@ -65,25 +65,25 @@ public sealed class FakeWikipediaAdapter : IWikipediaGateway
 
     public void AddPage(WikipediaPageContent page)
     {
-        _pages[MathTerm.NormalizeKey(page.Title)] = page;
+        _pages[MathsTerm.NormalizeKey(page.Title)] = page;
     }
 
     public void AddAlias(string aliasTitle, WikipediaPageContent target)
     {
-        _pages[MathTerm.NormalizeKey(aliasTitle)] = target;
+        _pages[MathsTerm.NormalizeKey(aliasTitle)] = target;
     }
 
     public void ThrowOnPage(string title)
     {
-        _failingTitles.Add(MathTerm.NormalizeKey(title));
+        _failingTitles.Add(MathsTerm.NormalizeKey(title));
     }
 
     public bool TryGet(string title, out WikipediaPageContent page) =>
-        _pages.TryGetValue(MathTerm.NormalizeKey(title), out page!);
+        _pages.TryGetValue(MathsTerm.NormalizeKey(title), out page!);
 
     public WikipediaPageContent GetRequiredFixture(string title)
     {
-        var key = MathTerm.NormalizeKey(title);
+        var key = MathsTerm.NormalizeKey(title);
         if (!_pages.TryGetValue(key, out var page))
         {
             throw new KeyNotFoundException($"Fixture page '{title}' not loaded.");
@@ -102,7 +102,7 @@ public sealed class FakeWikipediaAdapter : IWikipediaGateway
     public Task<WikipediaPageContent?> FetchPageAsync(string pageTitle, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var norm = MathTerm.NormalizeKey(pageTitle);
+        var norm = MathsTerm.NormalizeKey(pageTitle);
         _fetchedTitles.Add(norm);
 
         if (_failingTitles.Contains(norm))

@@ -6,16 +6,26 @@ using WikiMaths.Roles;
 namespace WikiMaths.ExternalRequiredAdapters.Classification;
 
 /// <summary>
-/// Deterministic zero-dependency classifier mapping Wikipedia pages into the 10-class mathematical taxonomy.
+/// Deterministic zero-dependency classifier mapping Wikipedia pages into the 12-class mathematical taxonomy.
 /// Serves both as a standalone classifier and as fallback when a local NN/LLM backend is unavailable.
 /// </summary>
 public sealed partial class HeuristicPageClassifierAdapter : IPageClassifier
 {
-    private readonly MathTermClassifier _baseClassifier;
+    private static readonly HashSet<string> InformalUmbrellaTitles = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Number", "Quantity", "Shape", "Space (mathematics)", "Magnitude (mathematics)",
+        "Infinity", "Pattern", "Number line", "Point (geometry)", "Mathematical object",
+        "Axiom", "Theorem", "Mathematical proof", "Conjecture", "Lemma (mathematics)",
+        "Formula", "Expression (mathematics)", "Variable (mathematics)", "Constant (mathematics)"
+    };
 
-    public HeuristicPageClassifierAdapter(MathTermClassifier baseClassifier)
+    private readonly MathsTermClassifier _baseClassifier;
+    private readonly MathsTermExtractor _termExtractor;
+
+    public HeuristicPageClassifierAdapter(MathsTermClassifier baseClassifier)
     {
         _baseClassifier = baseClassifier;
+        _termExtractor = new MathsTermExtractor(baseClassifier);
     }
 
     public Task<PageClassification> ClassifyAsync(
@@ -30,7 +40,7 @@ public sealed partial class HeuristicPageClassifierAdapter : IPageClassifier
     {
         ArgumentNullException.ThrowIfNull(page);
 
-        var title = MathTerm.NormalizeKey(page.Title);
+        var title = MathsTerm.NormalizeKey(page.Title);
         var shortDesc = WikipediaHtmlParser.ExtractShortDescription(page.HtmlContent) ?? string.Empty;
         var leadHtml = WikipediaHtmlParser.ExtractLeadHtml(page.HtmlContent, page.Sections);
         var leadBlocks = WikipediaHtmlParser.ParseBlocks(leadHtml);
@@ -38,76 +48,113 @@ public sealed partial class HeuristicPageClassifierAdapter : IPageClassifier
         var opening = lead.Length > 450 ? lead[..450] : lead;
         var categories = page.Categories.Select(c => c.Replace('_', ' ')).ToList();
 
-        // 1. Explicit non-mathematical geography / non-math irrelevancies (e.g., Alexandria)
-        if (IsGeographicOrNonMathEntity(title, shortDesc, opening, categories))
+        if (IsGeographicOrNonMathsEntity(shortDesc, opening, categories))
         {
             return new PageClassification(PageKind.Irrelevancy, 0.96, "Heuristic", "Non-mathematical geographic or general entity");
         }
 
-        // 2. Person (biography) — distinguish mathematicians from irrelevant biographies
         if (IsBiography(shortDesc, opening, categories))
         {
-            return IsMathPerson(shortDesc, opening, categories)
+            return IsMathsPerson(shortDesc, opening, categories)
                 ? new PageClassification(PageKind.Person, 0.95, "Heuristic", "Mathematician biography")
                 : new PageClassification(PageKind.Irrelevancy, 0.95, "Heuristic", "Non-mathematical biography");
         }
 
-        // 3. Publication (mathematical books, treatises, journals)
-        if (IsPublication(title, shortDesc, opening, categories))
+        if (IsPublication(shortDesc, opening, categories))
         {
-            return _baseClassifier.HasMathSignal(title, shortDesc, opening, categories)
+            return _baseClassifier.HasMathsSignal(title, shortDesc, opening, categories)
                 ? new PageClassification(PageKind.Publication, 0.92, "Heuristic", "Mathematical publication")
                 : new PageClassification(PageKind.Irrelevancy, 0.90, "Heuristic", "Non-mathematical publication");
         }
 
-        // 4. OtherTopic (historical, cultural, philosophical, or meta-mathematical topics)
-        if (IsOtherMathTopic(title, shortDesc, opening, categories))
+        if (IsOtherMathsTopic(title, opening, categories))
         {
             return new PageClassification(PageKind.OtherTopic, 0.91, "Heuristic", "Historical, philosophical, or general topic in mathematics");
         }
 
-        // 5. Confirm the page has genuine mathematical grounding before assigning any math class
-        if (!_baseClassifier.HasMathSignal(title, shortDesc, opening, categories))
+        if (!_baseClassifier.HasMathsSignal(title, shortDesc, opening, categories))
         {
             return new PageClassification(PageKind.Irrelevancy, 0.88, "Heuristic", "No mathematical domain signals");
         }
 
-        // 6. Area (branch / subfield / discipline of mathematics)
-        if (IsMathArea(title, shortDesc, opening, categories))
+        if (IsMathsArea(title, shortDesc, opening, categories))
         {
             return new PageClassification(PageKind.Area, 0.92, "Heuristic", "Branch or subfield of mathematics");
         }
 
-        // 7. Theorem (theorems, lemmas, corollaries, conjectures, hypotheses, inequalities, named proofs)
-        if (IsMathTheorem(title, shortDesc, opening, categories))
+        // General meta-concepts (Theorem, Axiom, Mathematical proof, Number, etc.) are InformalMathsObject, not named theorems
+        if (InformalUmbrellaTitles.Contains(title))
         {
-            return new PageClassification(PageKind.MathTheorem, 0.93, "Heuristic", "Mathematical theorem, conjecture, or proof");
+            return new PageClassification(PageKind.InformalMathsObject, 0.93, "Heuristic", "Umbrella or primitive mathematical concept");
         }
 
-        // 8. Relationship (relations, orderings, equalities, equivalences, congruences, isomorphisms)
-        if (IsMathRelationship(title, shortDesc, opening, categories))
+        // Check Relationship before category-based Theorem so pages like Implicit function classify as Relationship
+        if (IsMathsRelationship(title, shortDesc, opening, categories))
         {
-            return new PageClassification(PageKind.MathRelationship, 0.90, "Heuristic", "Mathematical relation or ordering");
+            return new PageClassification(PageKind.MathsRelationship, 0.90, "Heuristic", "Mathematical relation or ordering");
         }
 
-        // 9. Property (mathematical adjectives / unary predicates)
-        if (IsMathProperty(title, shortDesc, opening, categories))
+        if (IsNamedMathsTheorem(title, shortDesc, opening, categories))
         {
-            return new PageClassification(PageKind.MathProperty, 0.88, "Heuristic", "Mathematical property or adjective");
+            return new PageClassification(PageKind.MathsTheorem, 0.93, "Heuristic", "Named mathematical theorem, conjecture, or proof");
         }
 
-        // 10. Operation (operations, operators, transforms, maps, algorithms)
-        if (IsMathOperation(title, shortDesc, opening, categories))
+        if (IsMathsProperty(title, shortDesc, opening, categories))
         {
-            return new PageClassification(PageKind.MathOperation, 0.89, "Heuristic", "Mathematical operation, operator, or algorithm");
+            return new PageClassification(PageKind.MathsProperty, 0.88, "Heuristic", "Mathematical property or adjective");
         }
 
-        // 11. Default verified mathematical noun -> MathObject
-        return new PageClassification(PageKind.MathObject, 0.85, "Heuristic", "Mathematical object or structure");
+        if (IsMathsOperation(title, shortDesc, opening, categories))
+        {
+            return new PageClassification(PageKind.MathsOperation, 0.89, "Heuristic", "Mathematical operation, operator, or algorithm");
+        }
+
+        if (IsMathsStructure(page, title, shortDesc, opening, categories))
+        {
+            return new PageClassification(PageKind.MathsStructure, 0.91, "Heuristic", "Axiomatised mathematical structure or axiom system");
+        }
+
+        // Distinguish formally defined objects from purely informal umbrella objects
+        var hasFormalDef = _termExtractor.HasFormalDefinitionSection(page) ||
+                           FormalLeadObjectRegex().IsMatch(opening);
+
+        return hasFormalDef
+            ? new PageClassification(PageKind.DefinedMathsObject, 0.87, "Heuristic", "Formally defined mathematical object")
+            : new PageClassification(PageKind.InformalMathsObject, 0.82, "Heuristic", "Informally described mathematical object");
     }
 
-    private static bool IsGeographicOrNonMathEntity(
+    private bool IsMathsStructure(
+        WikipediaPageContent page,
         string title,
+        string shortDesc,
+        string opening,
+        List<string> categories)
+    {
+        if (StructureTitleRegex().IsMatch(title) ||
+            StructureShortDescRegex().IsMatch(shortDesc) ||
+            StructureLeadRegex().IsMatch(opening))
+        {
+            return true;
+        }
+
+        if (categories.Any(c =>
+                c.Contains("Algebraic structures", StringComparison.OrdinalIgnoreCase) ||
+                c.Contains("Mathematical structures", StringComparison.OrdinalIgnoreCase) ||
+                c.Contains("Mathematical axioms", StringComparison.OrdinalIgnoreCase) ||
+                c.Contains("Formal theories", StringComparison.OrdinalIgnoreCase) ||
+                c.Contains("Axiomatic set theory", StringComparison.OrdinalIgnoreCase) ||
+                c.Contains("Metric spaces", StringComparison.OrdinalIgnoreCase) ||
+                c.Contains("Topological spaces", StringComparison.OrdinalIgnoreCase) ||
+                c.Contains("Vector spaces", StringComparison.OrdinalIgnoreCase)))
+        {
+            return true;
+        }
+
+        // Entities defined via an explicit axiom list (e.g., Natural number via Peano axioms, Real number via field axioms)
+        return _termExtractor.HasDefiningAxioms(page);
+    }
+
+    private static bool IsGeographicOrNonMathsEntity(
         string shortDesc,
         string opening,
         List<string> categories)
@@ -143,7 +190,7 @@ public sealed partial class HeuristicPageClassifierAdapter : IPageClassifier
         return PersonShortDescRegex().IsMatch(shortDesc) || PersonLeadRegex().IsMatch(opening);
     }
 
-    private static bool IsMathPerson(string shortDesc, string opening, List<string> categories)
+    private static bool IsMathsPerson(string shortDesc, string opening, List<string> categories)
     {
         if (categories.Any(c =>
                 c.Contains("mathematician", StringComparison.OrdinalIgnoreCase) ||
@@ -155,10 +202,10 @@ public sealed partial class HeuristicPageClassifierAdapter : IPageClassifier
             return true;
         }
 
-        return MathPersonTextRegex().IsMatch(shortDesc) || MathPersonTextRegex().IsMatch(opening);
+        return MathsPersonTextRegex().IsMatch(shortDesc) || MathsPersonTextRegex().IsMatch(opening);
     }
 
-    private static bool IsPublication(string title, string shortDesc, string opening, List<string> categories)
+    private static bool IsPublication(string shortDesc, string opening, List<string> categories)
     {
         if (categories.Any(c =>
                 c.Contains("Mathematics books", StringComparison.OrdinalIgnoreCase) ||
@@ -175,7 +222,7 @@ public sealed partial class HeuristicPageClassifierAdapter : IPageClassifier
         return PublicationShortDescRegex().IsMatch(shortDesc) || PublicationLeadRegex().IsMatch(opening);
     }
 
-    private static bool IsOtherMathTopic(string title, string shortDesc, string opening, List<string> categories)
+    private static bool IsOtherMathsTopic(string title, string opening, List<string> categories)
     {
         if (OtherTopicTitleRegex().IsMatch(title))
         {
@@ -198,8 +245,13 @@ public sealed partial class HeuristicPageClassifierAdapter : IPageClassifier
         return OtherTopicLeadRegex().IsMatch(opening);
     }
 
-    private static bool IsMathArea(string title, string shortDesc, string opening, List<string> categories)
+    private static bool IsMathsArea(string title, string shortDesc, string opening, List<string> categories)
     {
+        if (StructureTitleRegex().IsMatch(title))
+        {
+            return false;
+        }
+
         if (AreaLeadRegex().IsMatch(opening) || AreaShortDescRegex().IsMatch(shortDesc))
         {
             return true;
@@ -218,7 +270,7 @@ public sealed partial class HeuristicPageClassifierAdapter : IPageClassifier
             title.Equals("Arithmetic", StringComparison.OrdinalIgnoreCase) ||
             title.Equals("Trigonometry", StringComparison.OrdinalIgnoreCase))
         {
-            return !TheoremTitleRegex().IsMatch(title);
+            return !NamedTheoremTitleRegex().IsMatch(title);
         }
 
         return categories.Any(c =>
@@ -227,9 +279,9 @@ public sealed partial class HeuristicPageClassifierAdapter : IPageClassifier
             c.Equals("Subfields of mathematics", StringComparison.OrdinalIgnoreCase));
     }
 
-    private static bool IsMathTheorem(string title, string shortDesc, string opening, List<string> categories)
+    private static bool IsNamedMathsTheorem(string title, string shortDesc, string opening, List<string> categories)
     {
-        if (TheoremTitleRegex().IsMatch(title) || TheoremLeadRegex().IsMatch(opening) || TheoremShortDescRegex().IsMatch(shortDesc))
+        if (NamedTheoremTitleRegex().IsMatch(title) || TheoremLeadRegex().IsMatch(opening) || TheoremShortDescRegex().IsMatch(shortDesc))
         {
             return true;
         }
@@ -242,7 +294,7 @@ public sealed partial class HeuristicPageClassifierAdapter : IPageClassifier
             c.Contains("Unsolved problems in mathematics", StringComparison.OrdinalIgnoreCase));
     }
 
-    private static bool IsMathRelationship(string title, string shortDesc, string opening, List<string> categories)
+    private static bool IsMathsRelationship(string title, string shortDesc, string opening, List<string> categories)
     {
         if (RelationshipTitleRegex().IsMatch(title) || RelationshipLeadRegex().IsMatch(opening) || RelationshipShortDescRegex().IsMatch(shortDesc))
         {
@@ -254,7 +306,7 @@ public sealed partial class HeuristicPageClassifierAdapter : IPageClassifier
             c.Contains("Equivalence relations", StringComparison.OrdinalIgnoreCase));
     }
 
-    private static bool IsMathProperty(string title, string shortDesc, string opening, List<string> categories)
+    private static bool IsMathsProperty(string title, string shortDesc, string opening, List<string> categories)
     {
         if (PropertyLeadRegex().IsMatch(opening) || PropertyShortDescRegex().IsMatch(shortDesc))
         {
@@ -274,7 +326,7 @@ public sealed partial class HeuristicPageClassifierAdapter : IPageClassifier
         return PropertyTitleRegex().IsMatch(title);
     }
 
-    private static bool IsMathOperation(string title, string shortDesc, string opening, List<string> categories)
+    private static bool IsMathsOperation(string title, string shortDesc, string opening, List<string> categories)
     {
         if (OperationTitleRegex().IsMatch(title) || OperationLeadRegex().IsMatch(opening) || OperationShortDescRegex().IsMatch(shortDesc))
         {
@@ -289,6 +341,18 @@ public sealed partial class HeuristicPageClassifierAdapter : IPageClassifier
             c.Contains("Mathematical operators", StringComparison.OrdinalIgnoreCase));
     }
 
+    [GeneratedRegex(@"\b(Peano axioms|Zermelo|Fraenkel|ZFC|Hilbert's axioms|Euclid's (axioms|postulates)|Kolmogorov axioms|Tarski's axioms|Boolean algebra|Vector space|Metric space|Topological space|Euclidean space|Hilbert space|Banach space|Measure space|Probability space)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex StructureTitleRegex();
+
+    [GeneratedRegex(@"\b(Algebraic structure|Mathematical space|Set of axioms|Axiom system|Axiomatic system|Fundamental space of geometry)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex StructureShortDescRegex();
+
+    [GeneratedRegex(@"\b(is an? (algebraic |mathematical )?structure\b|are (a set of )?axioms\b|is an axiom system\b|is a set .* equipped with .* satisfying .* axioms)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex StructureLeadRegex();
+
+    [GeneratedRegex(@"\b(is defined as|is the set\b|is a set\b|is an ordered pair|is a polynomial equation|is a number that can be expressed as|is called a .* if\b|consisting of all points|is a part of a straight line|is a locally ringed space|is a coordinate system that specifies|is formed by two|is a Euclidean space of dimension|is the number zero|is a graphical representation)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex FormalLeadObjectRegex();
+
     [GeneratedRegex(@"\b(is a (major )?city|is a town|is a village|is a country|is a sovereign state|is a municipality|is a capital city|is a river|is a mountain|is a region in|is an ancient city|is a historical region)\b", RegexOptions.IgnoreCase)]
     private static partial Regex GeoLeadRegex();
 
@@ -302,7 +366,7 @@ public sealed partial class HeuristicPageClassifierAdapter : IPageClassifier
     private static partial Regex PersonLeadRegex();
 
     [GeneratedRegex(@"\b(mathematician|logician|statistician|geometer|algebraist|number theorist|analyst|topologist)\b", RegexOptions.IgnoreCase)]
-    private static partial Regex MathPersonTextRegex();
+    private static partial Regex MathsPersonTextRegex();
 
     [GeneratedRegex(@"\b(mathematical treatise|mathematics book|book by|academic journal|scientific journal|mathematics journal|monograph|textbook)\b", RegexOptions.IgnoreCase)]
     private static partial Regex PublicationShortDescRegex();
@@ -322,8 +386,8 @@ public sealed partial class HeuristicPageClassifierAdapter : IPageClassifier
     [GeneratedRegex(@"^(Branch|Subfield|Field|Area|Study) of (mathematics|algebra|geometry|number theory|analysis|topology)", RegexOptions.IgnoreCase)]
     private static partial Regex AreaShortDescRegex();
 
-    [GeneratedRegex(@"\b(Theorem|Lemma|Corollary|Conjecture|Hypothesis|Paradox|Inequality|Identity|Proof of|Postulate|Criterion)\b", RegexOptions.IgnoreCase)]
-    private static partial Regex TheoremTitleRegex();
+    [GeneratedRegex(@"\b(Theorem|Lemma|Corollary|Conjecture|Hypothesis|Paradox|Inequality|Identity|Proof of|Criterion)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex NamedTheoremTitleRegex();
 
     [GeneratedRegex(@"\b(is a (mathematical )?(theorem|lemma|corollary|conjecture|hypothesis|paradox|identity|inequality)|is a proof (by|of)|is one of the oldest.*unsolved problems|states that)\b", RegexOptions.IgnoreCase)]
     private static partial Regex TheoremLeadRegex();
@@ -331,10 +395,10 @@ public sealed partial class HeuristicPageClassifierAdapter : IPageClassifier
     [GeneratedRegex(@"\b(Theorem|Conjecture|Mathematical proof|Unsolved problem|Lemma|Mathematical identity|Mathematical inequality)\b", RegexOptions.IgnoreCase)]
     private static partial Regex TheoremShortDescRegex();
 
-    [GeneratedRegex(@"\b(Equality|Inequality \(mathematics\)|Partial order|Total order|Preorder|Well-order|Equivalence relation|Binary relation|Order relation|Congruence|Isomorphism|Homomorphism|Divisibility|Orthogonality|Subset|Inclusion)\b", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\b(Equality|Inequality \(mathematics\)|Partial order|Total order|Preorder|Well-order|Equivalence relation|Binary relation|Order relation|Congruence|Isomorphism|Homomorphism|Divisibility|Orthogonality|Subset|Inclusion|Implicit function)\b", RegexOptions.IgnoreCase)]
     private static partial Regex RelationshipTitleRegex();
 
-    [GeneratedRegex(@"\b(is a (binary |ternary |n-ary |equivalence |order |partial order |total order |mathematical )?relation\b|is a relationship between|is a binary predicate|is a structure-preserving map.*bijective)\b", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\b(is a (binary |ternary |n-ary |equivalence |order |partial order |total order |mathematical )?relation\b|is a relationship between|is a binary predicate|is a relation of the form|is a structure-preserving map.*bijective)\b", RegexOptions.IgnoreCase)]
     private static partial Regex RelationshipLeadRegex();
 
     [GeneratedRegex(@"\b(Binary relation|Equivalence relation|Order relation|Mathematical relation|Relation between)\b", RegexOptions.IgnoreCase)]

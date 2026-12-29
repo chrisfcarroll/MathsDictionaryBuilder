@@ -4,17 +4,17 @@ using Xunit;
 
 namespace WikiMaths.Tests;
 
-public sealed class MathAreaExtractorTests
+public sealed class MathsAreaExtractorTests
 {
     private readonly FakeWikipediaAdapter _fixtures = FakeWikipediaAdapter.LoadAllRealFixtures();
-    private readonly MathAreaExtractor _extractor = new(new MathTermClassifier());
+    private readonly MathsAreaExtractor _extractor = new(new MathsTermClassifier());
 
     [Fact]
     public void ExtractAreasFromSection_MathematicsAreasOfMathematics_ExtractsAllSubheadingsAndBaseTerms()
     {
-        var mathPage = _fixtures.GetRequiredFixture("Mathematics");
+        var mathsPage = _fixtures.GetRequiredFixture("Mathematics");
 
-        var areas = _extractor.ExtractAreasFromSection(mathPage, "Areas_of_mathematics");
+        var areas = _extractor.ExtractAreasFromSection(mathsPage, "Areas_of_mathematics");
 
         Assert.Equal(7, areas.Count);
 
@@ -47,9 +47,9 @@ public sealed class MathAreaExtractorTests
     [Fact]
     public void ExtractAreasFromSection_UnknownAnchor_ReturnsEmpty()
     {
-        var mathPage = _fixtures.GetRequiredFixture("Mathematics");
+        var mathsPage = _fixtures.GetRequiredFixture("Mathematics");
 
-        var areas = _extractor.ExtractAreasFromSection(mathPage, "Nonexistent_section_xyz");
+        var areas = _extractor.ExtractAreasFromSection(mathsPage, "Nonexistent_section_xyz");
 
         Assert.Empty(areas);
     }

@@ -11,24 +11,24 @@ public sealed class DictionaryBuilderRole : IDictionaryBuilder
     public const string LifecycleSourceContext = "WikiMaths.Lifecycle";
 
     private readonly IWikipediaGateway _wikipedia;
-    private readonly IMathDictionaryStore _store;
+    private readonly IMathsDictionaryStore _store;
     private readonly IRateLimiter _rateLimiter;
     private readonly IProgressObserver _progressObserver;
     private readonly IPageClassifier _pageClassifier;
-    private readonly MathAreaExtractor _areaExtractor;
-    private readonly MathTermExtractor _termExtractor;
+    private readonly MathsAreaExtractor _areaExtractor;
+    private readonly MathsTermExtractor _termExtractor;
     private readonly DomainEntityExtractor _entityExtractor;
     private readonly ILogger _logger;
     private readonly ILogger _lifecycleLogger;
 
     public DictionaryBuilderRole(
         IWikipediaGateway wikipedia,
-        IMathDictionaryStore store,
+        IMathsDictionaryStore store,
         IRateLimiter rateLimiter,
         IProgressObserver progressObserver,
         IPageClassifier pageClassifier,
-        MathAreaExtractor areaExtractor,
-        MathTermExtractor termExtractor,
+        MathsAreaExtractor areaExtractor,
+        MathsTermExtractor termExtractor,
         DomainEntityExtractor entityExtractor,
         ILogger logger)
     {
@@ -120,7 +120,7 @@ public sealed class DictionaryBuilderRole : IDictionaryBuilder
                 PeopleCovered: bookmark.CompletedPeople.Count,
                 PublicationsCovered: bookmark.CompletedPublications.Count,
                 OtherTopicsCovered: bookmark.CompletedOtherTopics.Count,
-                IrrelevanciesSkipped: bookmark.SkippedNonMathPages.Count));
+                IrrelevanciesSkipped: bookmark.SkippedNonMathsPages.Count));
         }
 
         EmitProgress(wasResumed ? "Resuming" : "Starting");
@@ -187,34 +187,27 @@ public sealed class DictionaryBuilderRole : IDictionaryBuilder
                     continue;
                 }
 
-                if (seed.Kind == SeedKind.Term)
+                var areas = _areaExtractor.ExtractAreasFromSection(page, seed.SectionAnchor);
+                if (areas.Count == 0)
                 {
-                    EnqueueTermIfNew(bookmark, new TermWorkItem(page.Title, null, 0));
+                    _logger.Warning(
+                        "No mathematical areas extracted from seed fragment. RunId={RunId}, PageTitle={PageTitle}, SectionAnchor={SectionAnchor}, SectionCount={SectionCount}",
+                        bookmark.RunId,
+                        seed.PageTitle,
+                        seed.SectionAnchor,
+                        page.Sections.Count);
                 }
-                else
+
+                foreach (var area in areas)
                 {
-                    var areas = _areaExtractor.ExtractAreasFromSection(page, seed.SectionAnchor);
-                    if (areas.Count == 0)
-                    {
-                        _logger.Warning(
-                            "No mathematical areas extracted from seed fragment. RunId={RunId}, PageTitle={PageTitle}, SectionAnchor={SectionAnchor}, SectionCount={SectionCount}",
-                            bookmark.RunId,
-                            seed.PageTitle,
-                            seed.SectionAnchor,
-                            page.Sections.Count);
-                    }
+                    cancellationToken.ThrowIfCancellationRequested();
+                    await _store.UpsertAreaAsync(area, cancellationToken).ConfigureAwait(false);
+                    bookmark.CompletedAreas.Add(area.Key);
+                    bookmark.LastSavedTitle = area.Name;
 
-                    foreach (var area in areas)
+                    foreach (var termTitle in area.BaseTerms)
                     {
-                        cancellationToken.ThrowIfCancellationRequested();
-                        await _store.UpsertAreaAsync(area, cancellationToken).ConfigureAwait(false);
-                        bookmark.CompletedAreas.Add(area.Key);
-                        bookmark.LastSavedTitle = area.Name;
-
-                        foreach (var termTitle in area.BaseTerms)
-                        {
-                            EnqueueTermIfNew(bookmark, new TermWorkItem(termTitle, area.Name, 0));
-                        }
+                        EnqueueTermIfNew(bookmark, new TermWorkItem(termTitle, area.Name, 0));
                     }
                 }
 
@@ -235,7 +228,7 @@ public sealed class DictionaryBuilderRole : IDictionaryBuilder
                 }
 
                 var workItem = bookmark.PendingTerms[0];
-                var normTitle = MathTerm.NormalizeKey(workItem.PageTitle);
+                var normTitle = MathsTerm.NormalizeKey(workItem.PageTitle);
 
                 if (bookmark.IsAlreadyProcessed(normTitle) ||
                     await _store.IsIrrelevantAsync(normTitle, cancellationToken).ConfigureAwait(false))
@@ -287,7 +280,7 @@ public sealed class DictionaryBuilderRole : IDictionaryBuilder
                     await RecordIrrelevancyAsync(
                         bookmark,
                         normTitle,
-                        MathTerm.BuildWikipediaUrl(normTitle),
+                        MathsTerm.BuildWikipediaUrl(normTitle),
                         "Page not found on Wikipedia",
                         1.0,
                         cancellationToken).ConfigureAwait(false);
@@ -298,11 +291,11 @@ public sealed class DictionaryBuilderRole : IDictionaryBuilder
                     continue;
                 }
 
-                var canonicalTitle = MathTerm.NormalizeKey(page.Title);
+                var canonicalTitle = MathsTerm.NormalizeKey(page.Title);
                 if (bookmark.IsAlreadyProcessed(canonicalTitle) ||
                     await _store.IsIrrelevantAsync(canonicalTitle, cancellationToken).ConfigureAwait(false))
                 {
-                    bookmark.SkippedNonMathPages.Add(normTitle);
+                    bookmark.SkippedNonMathsPages.Add(normTitle);
                     bookmark.PendingTerms.RemoveAt(0);
                     bookmark.CurrentItem = null;
                     bookmark.UpdatedAtUtc = DateTimeOffset.UtcNow;
@@ -314,11 +307,13 @@ public sealed class DictionaryBuilderRole : IDictionaryBuilder
 
                 switch (classification.Kind)
                 {
-                    case PageKind.MathObject:
-                    case PageKind.MathOperation:
-                    case PageKind.MathProperty:
-                    case PageKind.MathRelationship:
-                    case PageKind.MathTheorem:
+                    case PageKind.InformalMathsObject:
+                    case PageKind.DefinedMathsObject:
+                    case PageKind.MathsStructure:
+                    case PageKind.MathsOperation:
+                    case PageKind.MathsProperty:
+                    case PageKind.MathsRelationship:
+                    case PageKind.MathsTheorem:
                     {
                         var areas = workItem.SourceArea is not null
                             ? new[] { workItem.SourceArea }
@@ -331,16 +326,7 @@ public sealed class DictionaryBuilderRole : IDictionaryBuilder
                             classificationConfidence: classification.Confidence,
                             classificationSource: classification.ClassifierName);
 
-                        if (string.IsNullOrWhiteSpace(term.TextDefinition))
-                        {
-                            _logger.Warning(
-                                "Extracted mathematical term has empty text definition. RunId={RunId}, PageTitle={PageTitle}, TermKind={TermKind}, Url={Url}, SectionCount={SectionCount}",
-                                bookmark.RunId,
-                                term.PageTitle,
-                                term.Kind,
-                                term.WikipediaUrl,
-                                page.Sections.Count);
-                        }
+                        ValidateExtractedTerm(bookmark, term, page.Sections.Count);
 
                         await _store.UpsertTermAsync(term, cancellationToken).ConfigureAwait(false);
                         bookmark.CompletedTerms.Add(canonicalTitle);
@@ -474,7 +460,7 @@ public sealed class DictionaryBuilderRole : IDictionaryBuilder
                             await RecordIrrelevancyAsync(
                                 bookmark,
                                 normTitle,
-                                MathTerm.BuildWikipediaUrl(normTitle),
+                                MathsTerm.BuildWikipediaUrl(normTitle),
                                 $"Alias of irrelevant page '{canonicalTitle}'",
                                 classification.Confidence,
                                 cancellationToken).ConfigureAwait(false);
@@ -525,13 +511,13 @@ public sealed class DictionaryBuilderRole : IDictionaryBuilder
             PeopleCovered: bookmark.CompletedPeople.Count,
             PublicationsCovered: bookmark.CompletedPublications.Count,
             OtherTopicsCovered: bookmark.CompletedOtherTopics.Count,
-            IrrelevanciesSkipped: bookmark.SkippedNonMathPages.Count);
+            IrrelevanciesSkipped: bookmark.SkippedNonMathsPages.Count);
 
         var summary = new DictionaryBuildSummary(
             AreasCovered: bookmark.CompletedAreas.Count,
             TermsCovered: bookmark.CompletedTerms.Count,
             PendingTermsRemaining: bookmark.PendingTerms.Count,
-            SkippedNonMathCount: bookmark.SkippedNonMathPages.Count,
+            SkippedNonMathsCount: bookmark.SkippedNonMathsPages.Count,
             WasResumed: wasResumed,
             WasCancelled: wasCancelled,
             Elapsed: sw.Elapsed,
@@ -565,6 +551,38 @@ public sealed class DictionaryBuilderRole : IDictionaryBuilder
         return summary;
     }
 
+    private void ValidateExtractedTerm(CrawlBookmark bookmark, MathsTerm term, int sectionCount)
+    {
+        if (string.IsNullOrWhiteSpace(term.TextDefinition))
+        {
+            _logger.Warning(
+                "Extracted mathematical term has no informal or formal definition. RunId={RunId}, PageTitle={PageTitle}, TermKind={TermKind}, Url={Url}, SectionCount={SectionCount}",
+                bookmark.RunId,
+                term.PageTitle,
+                term.Kind,
+                term.WikipediaUrl,
+                sectionCount);
+            return;
+        }
+
+        if (term.Kind == TermKind.DefinedObject && string.IsNullOrWhiteSpace(term.FormalDefinition))
+        {
+            _logger.Warning(
+                "Defined maths object lacks a formal definition; stored informal definition only. RunId={RunId}, PageTitle={PageTitle}, Url={Url}",
+                bookmark.RunId,
+                term.PageTitle,
+                term.WikipediaUrl);
+        }
+        else if (term.Kind == TermKind.Structure && term.Axioms.Count == 0 && string.IsNullOrWhiteSpace(term.FormalDefinition))
+        {
+            _logger.Warning(
+                "Maths structure lacks extracted axioms and formal definition. RunId={RunId}, PageTitle={PageTitle}, Url={Url}",
+                bookmark.RunId,
+                term.PageTitle,
+                term.WikipediaUrl);
+        }
+    }
+
     private async Task RecordIrrelevancyAsync(
         CrawlBookmark bookmark,
         string pageTitle,
@@ -573,8 +591,8 @@ public sealed class DictionaryBuilderRole : IDictionaryBuilder
         double confidence,
         CancellationToken cancellationToken)
     {
-        var norm = MathTerm.NormalizeKey(pageTitle);
-        bookmark.SkippedNonMathPages.Add(norm);
+        var norm = MathsTerm.NormalizeKey(pageTitle);
+        bookmark.SkippedNonMathsPages.Add(norm);
         await _store.UpsertIrrelevancyAsync(
             new IrrelevantPage(norm, url, reason, confidence, DateTimeOffset.UtcNow),
             cancellationToken).ConfigureAwait(false);
@@ -597,7 +615,7 @@ public sealed class DictionaryBuilderRole : IDictionaryBuilder
 
     private static void EnqueueTermIfNew(CrawlBookmark bookmark, TermWorkItem item)
     {
-        var norm = MathTerm.NormalizeKey(item.PageTitle);
+        var norm = MathsTerm.NormalizeKey(item.PageTitle);
         if (bookmark.IsAlreadyProcessed(norm))
         {
             return;
@@ -605,7 +623,7 @@ public sealed class DictionaryBuilderRole : IDictionaryBuilder
 
         foreach (var existing in bookmark.PendingTerms)
         {
-            if (MathTerm.NormalizeKey(existing.PageTitle).Equals(norm, StringComparison.OrdinalIgnoreCase))
+            if (MathsTerm.NormalizeKey(existing.PageTitle).Equals(norm, StringComparison.OrdinalIgnoreCase))
             {
                 return;
             }
