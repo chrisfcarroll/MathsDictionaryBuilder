@@ -4,6 +4,7 @@ using Serilog.Core;
 using WikiMaths.Models;
 using WikiMaths.Ports.Primary;
 using WikiMaths.Roles;
+using WikiMaths.ExternalRequiredAdapters.Classification;
 using WikiMaths.ExternalRequiredAdapters.Sqlite;
 using WikiMaths.ExternalRequiredAdapters.Wikipedia;
 using WikiMaths.Tests.TestAdapters;
@@ -39,8 +40,10 @@ public sealed class IntegrationTests
 
             await using var dualStore = new DualSqliteMathDictionaryAdapter(db1, db2, Logger.None);
             var classifier = new MathTermClassifier();
+            var pageClassifier = new HeuristicPageClassifierAdapter(classifier);
             var areaExtractor = new MathAreaExtractor(classifier);
             var termExtractor = new MathTermExtractor(classifier);
+            var entityExtractor = new DomainEntityExtractor(classifier);
             var observer = new CapturingProgressObserver();
 
             IDictionaryBuilder builder = new DictionaryBuilderRole(
@@ -48,9 +51,10 @@ public sealed class IntegrationTests
                 dualStore,
                 rateLimiter,
                 observer,
+                pageClassifier,
                 areaExtractor,
                 termExtractor,
-                classifier,
+                entityExtractor,
                 Logger.None);
 
             // Run 1: Seed from live https://en.wikipedia.org/wiki/Mathematics#Areas_of_mathematics + scrape first 2 terms (~3-4 calls)

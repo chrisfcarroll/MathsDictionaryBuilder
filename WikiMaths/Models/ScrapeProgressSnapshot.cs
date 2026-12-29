@@ -8,7 +8,11 @@ public sealed record ScrapeProgressSnapshot(
     int QueuedTerms,
     IReadOnlyList<string> CurrentlyScrapingTerms,
     string? LastSavedTitle,
-    TimeSpan Elapsed);
+    TimeSpan Elapsed,
+    int PeopleCovered = 0,
+    int PublicationsCovered = 0,
+    int OtherTopicsCovered = 0,
+    int IrrelevanciesSkipped = 0);
 
 public sealed record DictionaryBuildSummary(
     int AreasCovered,
@@ -17,11 +21,17 @@ public sealed record DictionaryBuildSummary(
     int SkippedNonMathCount,
     bool WasResumed,
     bool WasCancelled,
-    TimeSpan Elapsed);
+    TimeSpan Elapsed,
+    int PeopleCovered = 0,
+    int PublicationsCovered = 0,
+    int OtherTopicsCovered = 0);
 
 public sealed record DictionaryBuildOptions(
     IReadOnlyList<SeedPageFragment> Seeds,
     WikipediaCredentials Credentials,
     int? MaxTerms = null,
     int MaxDepth = 6,
-    bool ResetBookmark = false);
+    bool ResetBookmark = false,
+    bool RecurseIntoOtherTopics = false,
+    bool RecurseIntoPeople = false,
+    bool RecurseIntoPublications = false);

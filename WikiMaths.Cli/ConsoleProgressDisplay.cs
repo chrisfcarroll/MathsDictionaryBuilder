@@ -50,7 +50,7 @@ public sealed class ConsoleProgressDisplay : IProgressObserver
             Truncate($"WikiMaths [{snapshot.Status}] | Elapsed: {snapshot.Elapsed:hh\\:mm\\:ss}", width),
             Truncate($"Areas covered: {snapshot.AreasCovered} (queued: {snapshot.QueuedAreas}) | Terms covered: {snapshot.TermsCovered} (queued: {snapshot.QueuedTerms})", width),
             Truncate($"Scraping now: {currentTerms}", width),
-            Truncate($"Last saved: {lastSaved}", width),
+            Truncate($"Last saved: {lastSaved} | People: {snapshot.PeopleCovered} Pubs: {snapshot.PublicationsCovered} Other: {snapshot.OtherTopicsCovered} Skip: {snapshot.IrrelevanciesSkipped}", width),
             Truncate(footer, width)
         };
 

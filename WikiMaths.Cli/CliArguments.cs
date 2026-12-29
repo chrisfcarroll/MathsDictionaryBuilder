@@ -14,6 +14,11 @@ public sealed class CliArguments
     public int? MaxTerms { get; init; }
     public int MaxDepth { get; init; } = 6;
     public int? RateLimitMs { get; init; }
+    public string? ClassifierProvider { get; init; }
+    public string? LocalLlmEndpoint { get; init; }
+    public string? LocalLlmModel { get; init; }
+    public string? OnnxModelPath { get; init; }
+    public bool? RecurseIntoOtherTopics { get; init; }
     public string? LogLevel { get; init; }
     public string? LogPath { get; init; }
     public bool UseStdout { get; init; }
@@ -32,6 +37,11 @@ public sealed class CliArguments
         int? maxTerms = null;
         var maxDepth = 6;
         int? rateLimitMs = null;
+        string? classifierProvider = null;
+        string? llmEndpoint = null;
+        string? llmModel = null;
+        string? onnxModelPath = null;
+        bool? recurseOtherTopics = null;
         string? logLevel = null;
         string? logPath = null;
         var useStdout = false;
@@ -117,6 +127,24 @@ public sealed class CliArguments
                     rateLimitMs = val;
                     break;
                 }
+                case "--classifier":
+                    classifierProvider = RequireValue(arg, i++);
+                    break;
+                case "--llm-endpoint":
+                    llmEndpoint = RequireValue(arg, i++);
+                    break;
+                case "--llm-model":
+                    llmModel = RequireValue(arg, i++);
+                    break;
+                case "--onnx-model":
+                    onnxModelPath = RequireValue(arg, i++);
+                    break;
+                case "--recurse-other-topics":
+                    recurseOtherTopics = true;
+                    break;
+                case "--no-recurse-other-topics":
+                    recurseOtherTopics = false;
+                    break;
                 case "--log-level":
                     logLevel = RequireValue(arg, i++);
                     break;
@@ -146,6 +174,11 @@ public sealed class CliArguments
             MaxTerms = maxTerms,
             MaxDepth = maxDepth,
             RateLimitMs = rateLimitMs,
+            ClassifierProvider = classifierProvider,
+            LocalLlmEndpoint = llmEndpoint,
+            LocalLlmModel = llmModel,
+            OnnxModelPath = onnxModelPath,
+            RecurseIntoOtherTopics = recurseOtherTopics,
             LogLevel = logLevel,
             LogPath = logPath,
             UseStdout = useStdout,
@@ -158,24 +191,30 @@ public sealed class CliArguments
         WikiMaths - Build a local SQLite dictionary of Wikipedia mathematical definitions & terms
 
         Usage:
-          WikiMaths [options]
+          WikiMaths.Cli [options]
 
         Options:
-          -c, --config <path>       Path to JSON config file (default: wikimaths.json if present; plaintext passwords rejected)
-          -u, --username <user>     Wikipedia username (optional; can also be set in config)
-          -p, --password <pass>     Wikipedia password / BotPassword (CLI only, never in config)
-              --password-stdin      Read Wikipedia password from stdin (env WIKIMATHS_WIKIPEDIA_PASSWORD also supported)
-              --db1 <path>          Primary SQLite DB directory or .db file (default: {Pwd}/data)
-              --db2 <path>          Secondary SQLite DB directory or .db file (default: {Pwd}/data2)
-              --seed <Page#Anchor>  Area seed page fragment (repeatable; default: Mathematics#Areas_of_mathematics)
-              --seed-term <Page>    Direct mathematical term seed page (repeatable)
-              --max-terms <n>       Stop after scraping at most <n> terms in this run
-              --max-depth <n>       Maximum recursive term traversal depth (default: 6)
-              --rate-limit-ms <ms>  Minimum milliseconds between Wikipedia API calls (default: 1000)
-              --log-level <level>   Serilog default level (default: Warning)
-              --log-path <path>     Rolling log file path pattern (default: logs/wikimaths-.log)
-              --stdout              Output line-by-line progress to stdout instead of the 5-line console UI
-              --reset-bookmark      Clear existing crawl bookmark and start from seeds
-          -h, --help                Show this help message
+          -c, --config <path>            Path to JSON config file (plaintext passwords rejected)
+          -u, --username <user>          Wikipedia username (optional; can also be set in config)
+          -p, --password <pass>          Wikipedia password / BotPassword (CLI only, never in config)
+              --password-stdin           Read Wikipedia password from stdin (or WIKIMATHS_WIKIPEDIA_PASSWORD)
+              --db1 <path>               Primary SQLite DB directory or .db file (default: {Pwd}/data)
+              --db2 <path>               Secondary SQLite DB directory or .db file (default: {Pwd}/data2)
+              --seed <Page#Anchor>       Area seed page fragment (default: Mathematics#Areas_of_mathematics)
+              --seed-term <Page>         Direct mathematical term seed page
+              --max-terms <n>            Stop after scraping at most <n> terms in this run
+              --max-depth <n>            Maximum recursive traversal depth (default: 6)
+              --rate-limit-ms <ms>       Minimum milliseconds between Wikipedia API calls (default: 1000)
+              --classifier <provider>    Page classifier: Heuristic | OnnxGliClass | LocalLlm
+              --onnx-model <path>        Path to GLiClass ONNX model file
+              --llm-endpoint <url>       Local OpenAI-compatible endpoint (Ollama / llama-server)
+              --llm-model <name>         Local LLM model name (e.g. qwen2.5:7b)
+              --recurse-other-topics     Continue recursion through OtherTopic pages (default: halt)
+              --no-recurse-other-topics  Halt recursion on OtherTopic pages
+              --log-level <level>        Serilog default level (default: Warning)
+              --log-path <path>          Rolling log file path pattern (default: logs/wikimaths-.log)
+              --stdout                   Output line-by-line progress to stdout instead of the 5-line console UI
+              --reset-bookmark           Clear existing crawl bookmark and start from seeds
+          -h, --help                     Show this help message
         """;
 }

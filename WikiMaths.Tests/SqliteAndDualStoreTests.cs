@@ -119,7 +119,7 @@ public sealed class SqliteAndDualStoreTests
             .WithProperty("EntityKey").WithValue("Prime number");
     }
 
-    private static MathTerm CreateSampleTerm(string title) => new(
+    private static MathTerm CreateSampleTerm(string title) => new MathObject(
         PageTitle: title,
         DisplayName: title,
         WikipediaUrl: MathTerm.BuildWikipediaUrl(title),
@@ -157,6 +157,22 @@ public sealed class SqliteAndDualStoreTests
         public Task<MathArea?> GetAreaAsync(string areaKey, CancellationToken ct = default) => throw new IOException("Simulated disk read error");
         public Task<IReadOnlyList<MathArea>> GetAllAreasAsync(CancellationToken ct = default) => throw new IOException("Simulated disk read error");
         public Task<int> CountAreasAsync(CancellationToken ct = default) => throw new IOException("Simulated disk read error");
+        public Task UpsertPersonAsync(MathPerson person, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<MathPerson?> GetPersonAsync(string pageTitle, CancellationToken ct = default) => throw new IOException("Simulated disk read error");
+        public Task<IReadOnlyList<MathPerson>> GetAllPeopleAsync(CancellationToken ct = default) => throw new IOException("Simulated disk read error");
+        public Task<int> CountPeopleAsync(CancellationToken ct = default) => throw new IOException("Simulated disk read error");
+        public Task UpsertPublicationAsync(MathPublication publication, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<MathPublication?> GetPublicationAsync(string pageTitle, CancellationToken ct = default) => throw new IOException("Simulated disk read error");
+        public Task<IReadOnlyList<MathPublication>> GetAllPublicationsAsync(CancellationToken ct = default) => throw new IOException("Simulated disk read error");
+        public Task<int> CountPublicationsAsync(CancellationToken ct = default) => throw new IOException("Simulated disk read error");
+        public Task UpsertOtherTopicAsync(OtherMathTopic topic, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<OtherMathTopic?> GetOtherTopicAsync(string pageTitle, CancellationToken ct = default) => throw new IOException("Simulated disk read error");
+        public Task<IReadOnlyList<OtherMathTopic>> GetAllOtherTopicsAsync(CancellationToken ct = default) => throw new IOException("Simulated disk read error");
+        public Task<int> CountOtherTopicsAsync(CancellationToken ct = default) => throw new IOException("Simulated disk read error");
+        public Task UpsertIrrelevancyAsync(IrrelevantPage irrelevancy, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<bool> IsIrrelevantAsync(string pageTitle, CancellationToken ct = default) => throw new IOException("Simulated disk read error");
+        public Task<IReadOnlyList<IrrelevantPage>> GetAllIrrelevanciesAsync(CancellationToken ct = default) => throw new IOException("Simulated disk read error");
+        public Task<int> CountIrrelevanciesAsync(CancellationToken ct = default) => throw new IOException("Simulated disk read error");
         public Task SaveBookmarkAsync(CrawlBookmark bookmark, CancellationToken ct = default) => Task.CompletedTask;
         public Task<CrawlBookmark?> LoadBookmarkAsync(CancellationToken ct = default) => throw new IOException("Simulated disk read error");
         public Task ClearBookmarkAsync(CancellationToken ct = default) => Task.CompletedTask;

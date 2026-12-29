@@ -14,9 +14,10 @@ public sealed class DictionaryBuilderRole : IDictionaryBuilder
     private readonly IMathDictionaryStore _store;
     private readonly IRateLimiter _rateLimiter;
     private readonly IProgressObserver _progressObserver;
+    private readonly IPageClassifier _pageClassifier;
     private readonly MathAreaExtractor _areaExtractor;
     private readonly MathTermExtractor _termExtractor;
-    private readonly MathTermClassifier _classifier;
+    private readonly DomainEntityExtractor _entityExtractor;
     private readonly ILogger _logger;
     private readonly ILogger _lifecycleLogger;
 
@@ -25,18 +26,20 @@ public sealed class DictionaryBuilderRole : IDictionaryBuilder
         IMathDictionaryStore store,
         IRateLimiter rateLimiter,
         IProgressObserver progressObserver,
+        IPageClassifier pageClassifier,
         MathAreaExtractor areaExtractor,
         MathTermExtractor termExtractor,
-        MathTermClassifier classifier,
+        DomainEntityExtractor entityExtractor,
         ILogger logger)
     {
         _wikipedia = wikipedia;
         _store = store;
         _rateLimiter = rateLimiter;
         _progressObserver = progressObserver;
+        _pageClassifier = pageClassifier;
         _areaExtractor = areaExtractor;
         _termExtractor = termExtractor;
-        _classifier = classifier;
+        _entityExtractor = entityExtractor;
         _logger = logger;
         _lifecycleLogger = logger.ForContext("SourceContext", LifecycleSourceContext);
     }
@@ -113,7 +116,11 @@ public sealed class DictionaryBuilderRole : IDictionaryBuilder
                 QueuedTerms: bookmark.PendingTerms.Count,
                 CurrentlyScrapingTerms: [.. activeItems],
                 LastSavedTitle: bookmark.LastSavedTitle,
-                Elapsed: sw.Elapsed));
+                Elapsed: sw.Elapsed,
+                PeopleCovered: bookmark.CompletedPeople.Count,
+                PublicationsCovered: bookmark.CompletedPublications.Count,
+                OtherTopicsCovered: bookmark.CompletedOtherTopics.Count,
+                IrrelevanciesSkipped: bookmark.SkippedNonMathPages.Count));
         }
 
         EmitProgress(wasResumed ? "Resuming" : "Starting");
@@ -125,6 +132,15 @@ public sealed class DictionaryBuilderRole : IDictionaryBuilder
                 cancellationToken.ThrowIfCancellationRequested();
 
                 var seed = bookmark.PendingSeeds[0];
+                if (seed.Kind == SeedKind.Term)
+                {
+                    EnqueueTermIfNew(bookmark, new TermWorkItem(seed.PageTitle, null, 0));
+                    bookmark.PendingSeeds.RemoveAt(0);
+                    bookmark.UpdatedAtUtc = DateTimeOffset.UtcNow;
+                    await _store.SaveBookmarkAsync(bookmark, cancellationToken).ConfigureAwait(false);
+                    continue;
+                }
+
                 bookmark.CurrentItem = seed.FragmentKey;
                 activeItems.Clear();
                 activeItems.Add(seed.FragmentKey);
@@ -221,7 +237,8 @@ public sealed class DictionaryBuilderRole : IDictionaryBuilder
                 var workItem = bookmark.PendingTerms[0];
                 var normTitle = MathTerm.NormalizeKey(workItem.PageTitle);
 
-                if (bookmark.CompletedTerms.Contains(normTitle) || bookmark.SkippedNonMathPages.Contains(normTitle))
+                if (bookmark.IsAlreadyProcessed(normTitle) ||
+                    await _store.IsIrrelevantAsync(normTitle, cancellationToken).ConfigureAwait(false))
                 {
                     bookmark.PendingTerms.RemoveAt(0);
                     continue;
@@ -267,7 +284,13 @@ public sealed class DictionaryBuilderRole : IDictionaryBuilder
                         normTitle,
                         workItem.SourceArea,
                         workItem.Depth);
-                    bookmark.SkippedNonMathPages.Add(normTitle);
+                    await RecordIrrelevancyAsync(
+                        bookmark,
+                        normTitle,
+                        MathTerm.BuildWikipediaUrl(normTitle),
+                        "Page not found on Wikipedia",
+                        1.0,
+                        cancellationToken).ConfigureAwait(false);
                     bookmark.PendingTerms.RemoveAt(0);
                     bookmark.CurrentItem = null;
                     bookmark.UpdatedAtUtc = DateTimeOffset.UtcNow;
@@ -276,21 +299,10 @@ public sealed class DictionaryBuilderRole : IDictionaryBuilder
                 }
 
                 var canonicalTitle = MathTerm.NormalizeKey(page.Title);
-                if (bookmark.CompletedTerms.Contains(canonicalTitle))
-                {
-                    // Redirected to an already-scraped canonical term
-                    bookmark.CompletedTerms.Add(normTitle);
-                    bookmark.PendingTerms.RemoveAt(0);
-                    bookmark.CurrentItem = null;
-                    bookmark.UpdatedAtUtc = DateTimeOffset.UtcNow;
-                    await _store.SaveBookmarkAsync(bookmark, cancellationToken).ConfigureAwait(false);
-                    continue;
-                }
-
-                if (!_classifier.IsMathematicalPage(page))
+                if (bookmark.IsAlreadyProcessed(canonicalTitle) ||
+                    await _store.IsIrrelevantAsync(canonicalTitle, cancellationToken).ConfigureAwait(false))
                 {
                     bookmark.SkippedNonMathPages.Add(normTitle);
-                    bookmark.SkippedNonMathPages.Add(canonicalTitle);
                     bookmark.PendingTerms.RemoveAt(0);
                     bookmark.CurrentItem = null;
                     bookmark.UpdatedAtUtc = DateTimeOffset.UtcNow;
@@ -298,41 +310,181 @@ public sealed class DictionaryBuilderRole : IDictionaryBuilder
                     continue;
                 }
 
-                var areas = workItem.SourceArea is not null
-                    ? new[] { workItem.SourceArea }
-                    : Array.Empty<string>();
+                var classification = await _pageClassifier.ClassifyAsync(page, cancellationToken).ConfigureAwait(false);
 
-                var term = _termExtractor.Extract(page, areas);
-                if (string.IsNullOrWhiteSpace(term.TextDefinition))
+                switch (classification.Kind)
                 {
-                    _logger.Warning(
-                        "Extracted mathematical term has empty text definition. RunId={RunId}, PageTitle={PageTitle}, Url={Url}, SectionCount={SectionCount}",
-                        bookmark.RunId,
-                        term.PageTitle,
-                        term.WikipediaUrl,
-                        page.Sections.Count);
-                }
-
-                await _store.UpsertTermAsync(term, cancellationToken).ConfigureAwait(false);
-
-                bookmark.CompletedTerms.Add(canonicalTitle);
-                if (!canonicalTitle.Equals(normTitle, StringComparison.OrdinalIgnoreCase))
-                {
-                    bookmark.CompletedTerms.Add(normTitle);
-                }
-
-                bookmark.LastSavedTitle = term.PageTitle;
-                bookmark.PendingTerms.RemoveAt(0);
-                termsProcessedThisRun++;
-
-                if (workItem.Depth < options.MaxDepth)
-                {
-                    foreach (var referenced in term.ReferencedTermTitles)
+                    case PageKind.MathObject:
+                    case PageKind.MathOperation:
+                    case PageKind.MathProperty:
+                    case PageKind.MathRelationship:
+                    case PageKind.MathTheorem:
                     {
-                        EnqueueTermIfNew(bookmark, new TermWorkItem(referenced, workItem.SourceArea, workItem.Depth + 1));
+                        var areas = workItem.SourceArea is not null
+                            ? new[] { workItem.SourceArea }
+                            : Array.Empty<string>();
+
+                        var term = _termExtractor.Extract(
+                            page,
+                            areas,
+                            kind: classification.ToTermKind(),
+                            classificationConfidence: classification.Confidence,
+                            classificationSource: classification.ClassifierName);
+
+                        if (string.IsNullOrWhiteSpace(term.TextDefinition))
+                        {
+                            _logger.Warning(
+                                "Extracted mathematical term has empty text definition. RunId={RunId}, PageTitle={PageTitle}, TermKind={TermKind}, Url={Url}, SectionCount={SectionCount}",
+                                bookmark.RunId,
+                                term.PageTitle,
+                                term.Kind,
+                                term.WikipediaUrl,
+                                page.Sections.Count);
+                        }
+
+                        await _store.UpsertTermAsync(term, cancellationToken).ConfigureAwait(false);
+                        bookmark.CompletedTerms.Add(canonicalTitle);
+                        if (!canonicalTitle.Equals(normTitle, StringComparison.OrdinalIgnoreCase))
+                        {
+                            bookmark.CompletedTerms.Add(normTitle);
+                        }
+
+                        bookmark.LastSavedTitle = $"{term.PageTitle} ({term.Kind})";
+                        termsProcessedThisRun++;
+
+                        if (workItem.Depth < options.MaxDepth)
+                        {
+                            foreach (var referenced in term.ReferencedTermTitles)
+                            {
+                                EnqueueTermIfNew(bookmark, new TermWorkItem(referenced, workItem.SourceArea, workItem.Depth + 1));
+                            }
+                        }
+
+                        break;
+                    }
+
+                    case PageKind.Area:
+                    {
+                        var extractedAreas = _areaExtractor.ExtractAreasFromSection(page, null);
+                        foreach (var area in extractedAreas)
+                        {
+                            await _store.UpsertAreaAsync(area, cancellationToken).ConfigureAwait(false);
+                            bookmark.CompletedAreas.Add(area.Key);
+                            bookmark.LastSavedTitle = $"{area.Name} (Area)";
+
+                            if (workItem.Depth < options.MaxDepth)
+                            {
+                                foreach (var baseTerm in area.BaseTerms)
+                                {
+                                    EnqueueTermIfNew(bookmark, new TermWorkItem(baseTerm, area.Name, workItem.Depth + 1));
+                                }
+                            }
+                        }
+
+                        if (!canonicalTitle.Equals(normTitle, StringComparison.OrdinalIgnoreCase))
+                        {
+                            bookmark.CompletedAreas.Add($"{normTitle}#");
+                        }
+
+                        break;
+                    }
+
+                    case PageKind.Person:
+                    {
+                        var person = _entityExtractor.ExtractPerson(page);
+                        await _store.UpsertPersonAsync(person, cancellationToken).ConfigureAwait(false);
+                        bookmark.CompletedPeople.Add(canonicalTitle);
+                        if (!canonicalTitle.Equals(normTitle, StringComparison.OrdinalIgnoreCase))
+                        {
+                            bookmark.CompletedPeople.Add(normTitle);
+                        }
+
+                        bookmark.LastSavedTitle = $"{person.Name} (Person)";
+
+                        if (options.RecurseIntoPeople && workItem.Depth < options.MaxDepth)
+                        {
+                            foreach (var related in person.RelatedDomainTitles)
+                            {
+                                EnqueueTermIfNew(bookmark, new TermWorkItem(related, workItem.SourceArea, workItem.Depth + 1));
+                            }
+                        }
+
+                        break;
+                    }
+
+                    case PageKind.Publication:
+                    {
+                        var publication = _entityExtractor.ExtractPublication(page);
+                        await _store.UpsertPublicationAsync(publication, cancellationToken).ConfigureAwait(false);
+                        bookmark.CompletedPublications.Add(canonicalTitle);
+                        if (!canonicalTitle.Equals(normTitle, StringComparison.OrdinalIgnoreCase))
+                        {
+                            bookmark.CompletedPublications.Add(normTitle);
+                        }
+
+                        bookmark.LastSavedTitle = $"{publication.Title} (Publication)";
+
+                        if (options.RecurseIntoPublications && workItem.Depth < options.MaxDepth)
+                        {
+                            foreach (var related in publication.RelatedDomainTitles)
+                            {
+                                EnqueueTermIfNew(bookmark, new TermWorkItem(related, workItem.SourceArea, workItem.Depth + 1));
+                            }
+                        }
+
+                        break;
+                    }
+
+                    case PageKind.OtherTopic:
+                    {
+                        var topic = _entityExtractor.ExtractOtherTopic(page);
+                        await _store.UpsertOtherTopicAsync(topic, cancellationToken).ConfigureAwait(false);
+                        bookmark.CompletedOtherTopics.Add(canonicalTitle);
+                        if (!canonicalTitle.Equals(normTitle, StringComparison.OrdinalIgnoreCase))
+                        {
+                            bookmark.CompletedOtherTopics.Add(normTitle);
+                        }
+
+                        bookmark.LastSavedTitle = $"{topic.Title} (OtherTopic)";
+
+                        if (options.RecurseIntoOtherTopics && workItem.Depth < options.MaxDepth)
+                        {
+                            foreach (var referenced in topic.ReferencedTitles)
+                            {
+                                EnqueueTermIfNew(bookmark, new TermWorkItem(referenced, workItem.SourceArea, workItem.Depth + 1));
+                            }
+                        }
+
+                        break;
+                    }
+
+                    case PageKind.Irrelevancy:
+                    default:
+                    {
+                        await RecordIrrelevancyAsync(
+                            bookmark,
+                            canonicalTitle,
+                            page.CanonicalUrl,
+                            classification.Reason ?? $"Classified as Irrelevancy by {classification.ClassifierName}",
+                            classification.Confidence,
+                            cancellationToken).ConfigureAwait(false);
+
+                        if (!canonicalTitle.Equals(normTitle, StringComparison.OrdinalIgnoreCase))
+                        {
+                            await RecordIrrelevancyAsync(
+                                bookmark,
+                                normTitle,
+                                MathTerm.BuildWikipediaUrl(normTitle),
+                                $"Alias of irrelevant page '{canonicalTitle}'",
+                                classification.Confidence,
+                                cancellationToken).ConfigureAwait(false);
+                        }
+
+                        break;
                     }
                 }
 
+                bookmark.PendingTerms.RemoveAt(0);
                 bookmark.CurrentItem = null;
                 bookmark.UpdatedAtUtc = DateTimeOffset.UtcNow;
                 await _store.SaveBookmarkAsync(bookmark, cancellationToken).ConfigureAwait(false);
@@ -369,7 +521,11 @@ public sealed class DictionaryBuilderRole : IDictionaryBuilder
             QueuedTerms: bookmark.PendingTerms.Count,
             CurrentlyScrapingTerms: [.. activeItems],
             LastSavedTitle: bookmark.LastSavedTitle,
-            Elapsed: sw.Elapsed);
+            Elapsed: sw.Elapsed,
+            PeopleCovered: bookmark.CompletedPeople.Count,
+            PublicationsCovered: bookmark.CompletedPublications.Count,
+            OtherTopicsCovered: bookmark.CompletedOtherTopics.Count,
+            IrrelevanciesSkipped: bookmark.SkippedNonMathPages.Count);
 
         var summary = new DictionaryBuildSummary(
             AreasCovered: bookmark.CompletedAreas.Count,
@@ -378,7 +534,10 @@ public sealed class DictionaryBuilderRole : IDictionaryBuilder
             SkippedNonMathCount: bookmark.SkippedNonMathPages.Count,
             WasResumed: wasResumed,
             WasCancelled: wasCancelled,
-            Elapsed: sw.Elapsed);
+            Elapsed: sw.Elapsed,
+            PeopleCovered: bookmark.CompletedPeople.Count,
+            PublicationsCovered: bookmark.CompletedPublications.Count,
+            OtherTopicsCovered: bookmark.CompletedOtherTopics.Count);
 
         if (wasCancelled)
         {
@@ -406,6 +565,21 @@ public sealed class DictionaryBuilderRole : IDictionaryBuilder
         return summary;
     }
 
+    private async Task RecordIrrelevancyAsync(
+        CrawlBookmark bookmark,
+        string pageTitle,
+        string url,
+        string reason,
+        double confidence,
+        CancellationToken cancellationToken)
+    {
+        var norm = MathTerm.NormalizeKey(pageTitle);
+        bookmark.SkippedNonMathPages.Add(norm);
+        await _store.UpsertIrrelevancyAsync(
+            new IrrelevantPage(norm, url, reason, confidence, DateTimeOffset.UtcNow),
+            cancellationToken).ConfigureAwait(false);
+    }
+
     private static CrawlBookmark CreateInitialBookmark(IReadOnlyList<SeedPageFragment> seeds)
     {
         var effectiveSeeds = seeds.Count > 0
@@ -424,7 +598,7 @@ public sealed class DictionaryBuilderRole : IDictionaryBuilder
     private static void EnqueueTermIfNew(CrawlBookmark bookmark, TermWorkItem item)
     {
         var norm = MathTerm.NormalizeKey(item.PageTitle);
-        if (bookmark.CompletedTerms.Contains(norm) || bookmark.SkippedNonMathPages.Contains(norm))
+        if (bookmark.IsAlreadyProcessed(norm))
         {
             return;
         }

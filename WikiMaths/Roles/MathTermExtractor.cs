@@ -16,7 +16,10 @@ public sealed partial class MathTermExtractor
     public MathTerm Extract(
         WikipediaPageContent page,
         IReadOnlyList<string>? areas = null,
-        DateTimeOffset? scrapedAtUtc = null)
+        DateTimeOffset? scrapedAtUtc = null,
+        TermKind kind = TermKind.Object,
+        double classificationConfidence = 1.0,
+        string classificationSource = "Heuristic")
     {
         ArgumentNullException.ThrowIfNull(page);
 
@@ -94,24 +97,27 @@ public sealed partial class MathTermExtractor
             displayName = page.Title;
         }
 
-        return new MathTerm(
-            PageTitle: normalizedSelf,
-            DisplayName: displayName,
-            WikipediaUrl: string.IsNullOrWhiteSpace(page.CanonicalUrl)
+        return MathTerm.Create(
+            kind: kind,
+            pageTitle: normalizedSelf,
+            displayName: displayName,
+            wikipediaUrl: string.IsNullOrWhiteSpace(page.CanonicalUrl)
                 ? MathTerm.BuildWikipediaUrl(normalizedSelf)
                 : page.CanonicalUrl,
-            TextDefinition: textDef,
-            MarkdownDefinition: mdDef,
-            Axioms: axioms,
-            MarkdownAxioms: mdAxioms,
-            Operations: operations,
-            MarkdownOperations: mdOperations,
-            GlossOrLeadSection: glossOrLead,
-            IsGlossFallbackToLead: isFallbackToLead,
-            TableOfContentsMarkdown: tocMarkdown,
-            ReferencedTermTitles: referencedTerms,
-            Areas: areas is not null ? [.. areas] : [],
-            ScrapedAtUtc: scrapedAtUtc ?? DateTimeOffset.UtcNow);
+            textDefinition: textDef,
+            markdownDefinition: mdDef,
+            axioms: axioms,
+            markdownAxioms: mdAxioms,
+            operations: operations,
+            markdownOperations: mdOperations,
+            glossOrLeadSection: glossOrLead,
+            isGlossFallbackToLead: isFallbackToLead,
+            tableOfContentsMarkdown: tocMarkdown,
+            referencedTermTitles: referencedTerms,
+            areas: areas is not null ? [.. areas] : [],
+            scrapedAtUtc: scrapedAtUtc ?? DateTimeOffset.UtcNow,
+            classificationConfidence: classificationConfidence,
+            classificationSource: classificationSource);
     }
 
     public static string BuildTableOfContentsMarkdown(IReadOnlyList<WikipediaSection> sections)

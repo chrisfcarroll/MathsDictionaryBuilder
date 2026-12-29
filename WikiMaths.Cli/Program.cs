@@ -1,12 +1,13 @@
 using System.Text;
 using Serilog;
+using WikiMaths.ExternalRequiredAdapters.Classification;
+using WikiMaths.ExternalRequiredAdapters.Logging;
+using WikiMaths.ExternalRequiredAdapters.Sqlite;
+using WikiMaths.ExternalRequiredAdapters.Wikipedia;
 using WikiMaths.Models;
 using WikiMaths.Ports.Primary;
 using WikiMaths.Ports.Secondary;
 using WikiMaths.Roles;
-using WikiMaths.ExternalRequiredAdapters.Logging;
-using WikiMaths.ExternalRequiredAdapters.Sqlite;
-using WikiMaths.ExternalRequiredAdapters.Wikipedia;
 
 namespace WikiMaths.Cli;
 
@@ -52,15 +53,7 @@ public static class Program
             return 3;
         }
 
-        if (!string.IsNullOrWhiteSpace(cli.LogLevel))
-        {
-            config.Logging.DefaultLevel = cli.LogLevel;
-        }
-
-        if (!string.IsNullOrWhiteSpace(cli.LogPath))
-        {
-            config.Logging.LogFilePath = cli.LogPath;
-        }
+        ApplyCliOverrides(cli, config);
 
         using var logger = SerilogConfigurationFactory.CreateRollingFileLogger(config.Logging, workingDirectory);
 
@@ -91,22 +84,26 @@ public static class Program
         using var wikipedia = new WikipediaApiAdapter(config.Wikipedia, rateLimiter, logger);
         await using var store = new DualSqliteMathDictionaryAdapter(db1Path, db2Path, logger);
 
+        var baseClassifier = new MathTermClassifier();
+        var pageClassifier = PageClassifierFactory.Create(config.Classifier, baseClassifier, workingDirectory, logger);
+
         IProgressObserver observer = cli.UseStdout
             ? new StdoutProgressObserver(Console.Out)
             : new ConsoleProgressDisplay(Console.Out, useAnsiCursorRewrite: !Console.IsOutputRedirected);
 
-        var classifier = new MathTermClassifier();
-        var areaExtractor = new MathAreaExtractor(classifier);
-        var termExtractor = new MathTermExtractor(classifier);
+        var areaExtractor = new MathAreaExtractor(baseClassifier);
+        var termExtractor = new MathTermExtractor(baseClassifier);
+        var entityExtractor = new DomainEntityExtractor(baseClassifier);
 
         IDictionaryBuilder builder = new DictionaryBuilderRole(
             wikipedia,
             store,
             rateLimiter,
             observer,
+            pageClassifier,
             areaExtractor,
             termExtractor,
-            classifier,
+            entityExtractor,
             logger);
 
         using var cts = new CancellationTokenSource();
@@ -125,7 +122,10 @@ public static class Program
                 Credentials: credentials,
                 MaxTerms: cli.MaxTerms,
                 MaxDepth: cli.MaxDepth,
-                ResetBookmark: cli.ResetBookmark);
+                ResetBookmark: cli.ResetBookmark,
+                RecurseIntoOtherTopics: config.Crawl.RecurseIntoOtherTopics,
+                RecurseIntoPeople: config.Crawl.RecurseIntoPeople,
+                RecurseIntoPublications: config.Crawl.RecurseIntoPublications);
 
             var summary = await builder.BuildAsync(options, cts.Token).ConfigureAwait(false);
             return summary.WasCancelled ? 130 : 0;
@@ -144,7 +144,22 @@ public static class Program
         finally
         {
             Console.CancelKeyPress -= cancelHandler;
+            if (pageClassifier is IDisposable disposableClassifier)
+            {
+                disposableClassifier.Dispose();
+            }
         }
+    }
+
+    private static void ApplyCliOverrides(CliArguments cli, WikiMathsConfig config)
+    {
+        if (!string.IsNullOrWhiteSpace(cli.LogLevel)) config.Logging.DefaultLevel = cli.LogLevel;
+        if (!string.IsNullOrWhiteSpace(cli.LogPath)) config.Logging.LogFilePath = cli.LogPath;
+        if (!string.IsNullOrWhiteSpace(cli.ClassifierProvider)) config.Classifier.Provider = cli.ClassifierProvider;
+        if (!string.IsNullOrWhiteSpace(cli.LocalLlmEndpoint)) config.Classifier.LocalLlmEndpoint = cli.LocalLlmEndpoint;
+        if (!string.IsNullOrWhiteSpace(cli.LocalLlmModel)) config.Classifier.LocalLlmModel = cli.LocalLlmModel;
+        if (!string.IsNullOrWhiteSpace(cli.OnnxModelPath)) config.Classifier.OnnxModelPath = cli.OnnxModelPath;
+        if (cli.RecurseIntoOtherTopics.HasValue) config.Crawl.RecurseIntoOtherTopics = cli.RecurseIntoOtherTopics.Value;
     }
 
     private static WikiMathsConfig LoadEffectiveConfig(CliArguments cli, string workingDirectory)

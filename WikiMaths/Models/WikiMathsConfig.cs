@@ -4,6 +4,8 @@ public sealed class WikiMathsConfig
 {
     public WikipediaConfig Wikipedia { get; set; } = new();
     public StorageConfig Storage { get; set; } = new();
+    public ClassifierConfig Classifier { get; set; } = new();
+    public CrawlConfig Crawl { get; set; } = new();
     public List<SeedConfig> Seeds { get; set; } =
     [
         new SeedConfig
@@ -14,6 +16,35 @@ public sealed class WikiMathsConfig
         }
     ];
     public LoggingConfig Logging { get; set; } = new();
+}
+
+public sealed class ClassifierConfig
+{
+    /// <summary>One of: "Heuristic", "OnnxGliClass", "LocalLlm".</summary>
+    public string Provider { get; set; } = "Heuristic";
+    public bool FallbackToHeuristicOnFailure { get; set; } = true;
+    public double MinConfidenceThreshold { get; set; } = 0.35;
+
+    // OnnxGliClass settings
+    public string OnnxModelPath { get; set; } = "models/gliclass-modern-base-v2.0-init/model-int8-quantized.onnx";
+    public string OnnxTokenizerPath { get; set; } = "models/gliclass-modern-base-v2.0-init/tokenizer.json";
+    public string HuggingFaceRepo { get; set; } = "knowledgator/gliclass-modern-base-v2.0-init";
+    public string HuggingFaceModelFile { get; set; } = "onnx/model-int8-quantized.onnx";
+    public bool OnnxPromptFirst { get; set; } = true;
+    public bool AutoDownloadOnnxModel { get; set; } = false;
+    public int MaxInputTokens { get; set; } = 512;
+
+    // LocalLlm (Ollama / llama-server / OpenAI-compatible) settings
+    public string LocalLlmEndpoint { get; set; } = "http://localhost:11434/v1/chat/completions";
+    public string LocalLlmModel { get; set; } = "qwen2.5:7b";
+    public int LocalLlmTimeoutSeconds { get; set; } = 30;
+}
+
+public sealed class CrawlConfig
+{
+    public bool RecurseIntoOtherTopics { get; set; } = false;
+    public bool RecurseIntoPeople { get; set; } = false;
+    public bool RecurseIntoPublications { get; set; } = false;
 }
 
 public sealed class WikipediaConfig

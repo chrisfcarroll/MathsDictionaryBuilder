@@ -129,6 +129,51 @@ public sealed class LoginResultPayload
     public string? Username { get; set; }
 }
 
+public sealed class ChatCompletionRequest
+{
+    [JsonPropertyName("model")]
+    public string Model { get; set; } = string.Empty;
+
+    [JsonPropertyName("temperature")]
+    public double Temperature { get; set; }
+
+    [JsonPropertyName("messages")]
+    public List<ChatMessageDto> Messages { get; set; } = [];
+}
+
+public sealed class ChatMessageDto
+{
+    [JsonPropertyName("role")]
+    public string Role { get; set; } = string.Empty;
+
+    [JsonPropertyName("content")]
+    public string Content { get; set; } = string.Empty;
+}
+
+public sealed class ChatCompletionResponse
+{
+    [JsonPropertyName("choices")]
+    public List<ChatChoiceDto>? Choices { get; set; }
+}
+
+public sealed class ChatChoiceDto
+{
+    [JsonPropertyName("message")]
+    public ChatMessageDto? Message { get; set; }
+}
+
+public sealed class LlmClassificationResult
+{
+    [JsonPropertyName("kind")]
+    public string? Kind { get; set; }
+
+    [JsonPropertyName("confidence")]
+    public double Confidence { get; set; }
+
+    [JsonPropertyName("reason")]
+    public string? Reason { get; set; }
+}
+
 public sealed class CrawlBookmarkDto
 {
     public string RunId { get; set; } = string.Empty;
@@ -137,6 +182,9 @@ public sealed class CrawlBookmarkDto
     public List<TermWorkItemDto> PendingTerms { get; set; } = [];
     public List<string> CompletedAreas { get; set; } = [];
     public List<string> CompletedTerms { get; set; } = [];
+    public List<string> CompletedPeople { get; set; } = [];
+    public List<string> CompletedPublications { get; set; } = [];
+    public List<string> CompletedOtherTopics { get; set; } = [];
     public List<string> SkippedNonMathPages { get; set; } = [];
     public string? CurrentItem { get; set; }
     public string? LastSavedTitle { get; set; }
@@ -154,6 +202,9 @@ public sealed class CrawlBookmarkDto
             .ToList(),
         CompletedAreas = [.. b.CompletedAreas],
         CompletedTerms = [.. b.CompletedTerms],
+        CompletedPeople = [.. b.CompletedPeople],
+        CompletedPublications = [.. b.CompletedPublications],
+        CompletedOtherTopics = [.. b.CompletedOtherTopics],
         SkippedNonMathPages = [.. b.SkippedNonMathPages],
         CurrentItem = b.CurrentItem,
         LastSavedTitle = b.LastSavedTitle,
@@ -172,6 +223,9 @@ public sealed class CrawlBookmarkDto
             .ToList(),
         CompletedAreas = new HashSet<string>(CompletedAreas, StringComparer.OrdinalIgnoreCase),
         CompletedTerms = new HashSet<string>(CompletedTerms, StringComparer.OrdinalIgnoreCase),
+        CompletedPeople = new HashSet<string>(CompletedPeople, StringComparer.OrdinalIgnoreCase),
+        CompletedPublications = new HashSet<string>(CompletedPublications, StringComparer.OrdinalIgnoreCase),
+        CompletedOtherTopics = new HashSet<string>(CompletedOtherTopics, StringComparer.OrdinalIgnoreCase),
         SkippedNonMathPages = new HashSet<string>(SkippedNonMathPages, StringComparer.OrdinalIgnoreCase),
         CurrentItem = CurrentItem,
         LastSavedTitle = LastSavedTitle,
@@ -197,6 +251,9 @@ public sealed class TermWorkItemDto
 [JsonSerializable(typeof(ParseApiResponse))]
 [JsonSerializable(typeof(LoginTokenResponse))]
 [JsonSerializable(typeof(LoginActionResponse))]
+[JsonSerializable(typeof(ChatCompletionRequest))]
+[JsonSerializable(typeof(ChatCompletionResponse))]
+[JsonSerializable(typeof(LlmClassificationResult))]
 [JsonSerializable(typeof(CrawlBookmarkDto))]
 [JsonSerializable(typeof(List<string>))]
 [JsonSerializable(typeof(WikiMathsConfig))]

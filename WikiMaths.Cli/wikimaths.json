@@ -11,6 +11,26 @@
     "database2Directory": "data2",
     "databaseFileName": "wikimaths.db"
   },
+  "classifier": {
+    "provider": "Heuristic",
+    "fallbackToHeuristicOnFailure": true,
+    "minConfidenceThreshold": 0.35,
+    "onnxModelPath": "models/gliclass-modern-base-v2.0-init/model-int8-quantized.onnx",
+    "onnxTokenizerPath": "models/gliclass-modern-base-v2.0-init/tokenizer.json",
+    "huggingFaceRepo": "knowledgator/gliclass-modern-base-v2.0-init",
+    "huggingFaceModelFile": "onnx/model-int8-quantized.onnx",
+    "onnxPromptFirst": true,
+    "autoDownloadOnnxModel": false,
+    "maxInputTokens": 512,
+    "localLlmEndpoint": "http://localhost:11434/v1/chat/completions",
+    "localLlmModel": "qwen2.5:7b",
+    "localLlmTimeoutSeconds": 30
+  },
+  "crawl": {
+    "recurseIntoOtherTopics": false,
+    "recurseIntoPeople": false,
+    "recurseIntoPublications": false
+  },
   "seeds": [
     {
       "pageTitle": "Mathematics",

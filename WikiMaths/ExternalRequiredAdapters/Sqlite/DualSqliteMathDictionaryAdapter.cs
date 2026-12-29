@@ -53,13 +53,8 @@ public sealed class DualSqliteMathDictionaryAdapter : IMathDictionaryStore
     public string PrimaryLocation => _primaryLocation;
     public string SecondaryLocation => _secondaryLocation;
 
-    public async Task InitializeAsync(CancellationToken cancellationToken = default)
-    {
-        await WriteToBothAsync(
-            "Initialize",
-            "schema",
-            s => s.InitializeAsync(cancellationToken)).ConfigureAwait(false);
-    }
+    public Task InitializeAsync(CancellationToken cancellationToken = default) =>
+        WriteToBothAsync("Initialize", "schema", s => s.InitializeAsync(cancellationToken));
 
     public Task UpsertTermAsync(MathTerm term, CancellationToken cancellationToken = default) =>
         WriteToBothAsync("UpsertTerm", term.PageTitle, s => s.UpsertTermAsync(term, cancellationToken));
@@ -84,6 +79,54 @@ public sealed class DualSqliteMathDictionaryAdapter : IMathDictionaryStore
 
     public Task<int> CountAreasAsync(CancellationToken cancellationToken = default) =>
         ReadWithFallbackAsync("CountAreas", "*", s => s.CountAreasAsync(cancellationToken));
+
+    public Task UpsertPersonAsync(MathPerson person, CancellationToken cancellationToken = default) =>
+        WriteToBothAsync("UpsertPerson", person.PageTitle, s => s.UpsertPersonAsync(person, cancellationToken));
+
+    public Task<MathPerson?> GetPersonAsync(string pageTitle, CancellationToken cancellationToken = default) =>
+        ReadWithFallbackAsync("GetPerson", pageTitle, s => s.GetPersonAsync(pageTitle, cancellationToken));
+
+    public Task<IReadOnlyList<MathPerson>> GetAllPeopleAsync(CancellationToken cancellationToken = default) =>
+        ReadWithFallbackAsync("GetAllPeople", "*", s => s.GetAllPeopleAsync(cancellationToken));
+
+    public Task<int> CountPeopleAsync(CancellationToken cancellationToken = default) =>
+        ReadWithFallbackAsync("CountPeople", "*", s => s.CountPeopleAsync(cancellationToken));
+
+    public Task UpsertPublicationAsync(MathPublication publication, CancellationToken cancellationToken = default) =>
+        WriteToBothAsync("UpsertPublication", publication.PageTitle, s => s.UpsertPublicationAsync(publication, cancellationToken));
+
+    public Task<MathPublication?> GetPublicationAsync(string pageTitle, CancellationToken cancellationToken = default) =>
+        ReadWithFallbackAsync("GetPublication", pageTitle, s => s.GetPublicationAsync(pageTitle, cancellationToken));
+
+    public Task<IReadOnlyList<MathPublication>> GetAllPublicationsAsync(CancellationToken cancellationToken = default) =>
+        ReadWithFallbackAsync("GetAllPublications", "*", s => s.GetAllPublicationsAsync(cancellationToken));
+
+    public Task<int> CountPublicationsAsync(CancellationToken cancellationToken = default) =>
+        ReadWithFallbackAsync("CountPublications", "*", s => s.CountPublicationsAsync(cancellationToken));
+
+    public Task UpsertOtherTopicAsync(OtherMathTopic topic, CancellationToken cancellationToken = default) =>
+        WriteToBothAsync("UpsertOtherTopic", topic.PageTitle, s => s.UpsertOtherTopicAsync(topic, cancellationToken));
+
+    public Task<OtherMathTopic?> GetOtherTopicAsync(string pageTitle, CancellationToken cancellationToken = default) =>
+        ReadWithFallbackAsync("GetOtherTopic", pageTitle, s => s.GetOtherTopicAsync(pageTitle, cancellationToken));
+
+    public Task<IReadOnlyList<OtherMathTopic>> GetAllOtherTopicsAsync(CancellationToken cancellationToken = default) =>
+        ReadWithFallbackAsync("GetAllOtherTopics", "*", s => s.GetAllOtherTopicsAsync(cancellationToken));
+
+    public Task<int> CountOtherTopicsAsync(CancellationToken cancellationToken = default) =>
+        ReadWithFallbackAsync("CountOtherTopics", "*", s => s.CountOtherTopicsAsync(cancellationToken));
+
+    public Task UpsertIrrelevancyAsync(IrrelevantPage irrelevancy, CancellationToken cancellationToken = default) =>
+        WriteToBothAsync("UpsertIrrelevancy", irrelevancy.PageTitle, s => s.UpsertIrrelevancyAsync(irrelevancy, cancellationToken));
+
+    public Task<bool> IsIrrelevantAsync(string pageTitle, CancellationToken cancellationToken = default) =>
+        ReadWithFallbackAsync("IsIrrelevant", pageTitle, s => s.IsIrrelevantAsync(pageTitle, cancellationToken));
+
+    public Task<IReadOnlyList<IrrelevantPage>> GetAllIrrelevanciesAsync(CancellationToken cancellationToken = default) =>
+        ReadWithFallbackAsync("GetAllIrrelevancies", "*", s => s.GetAllIrrelevanciesAsync(cancellationToken));
+
+    public Task<int> CountIrrelevanciesAsync(CancellationToken cancellationToken = default) =>
+        ReadWithFallbackAsync("CountIrrelevancies", "*", s => s.CountIrrelevanciesAsync(cancellationToken));
 
     public Task SaveBookmarkAsync(CrawlBookmark bookmark, CancellationToken cancellationToken = default) =>
         WriteToBothAsync("SaveBookmark", bookmark.RunId, s => s.SaveBookmarkAsync(bookmark, cancellationToken));
