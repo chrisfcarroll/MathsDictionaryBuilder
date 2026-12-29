@@ -309,7 +309,7 @@ public sealed class DictionaryBuilderRole : IDictionaryBuilder
                 {
                     case PageKind.InformalMathsObject:
                     case PageKind.DefinedMathsObject:
-                    case PageKind.MathsStructure:
+                    case PageKind.AxiomatisedStructure:
                     case PageKind.MathsOperation:
                     case PageKind.MathsProperty:
                     case PageKind.MathsRelationship:
@@ -354,22 +354,24 @@ public sealed class DictionaryBuilderRole : IDictionaryBuilder
                         var extractedAreas = _areaExtractor.ExtractAreasFromSection(page, null);
                         foreach (var area in extractedAreas)
                         {
-                            await _store.UpsertAreaAsync(area, cancellationToken).ConfigureAwait(false);
-                            bookmark.CompletedAreas.Add(area.Key);
-                            bookmark.LastSavedTitle = $"{area.Name} (Area)";
+                            var mergedArea = await MergeWithExistingAreaAsync(area, cancellationToken).ConfigureAwait(false);
+                            await _store.UpsertAreaAsync(mergedArea, cancellationToken).ConfigureAwait(false);
+                            bookmark.CompletedAreas.Add(mergedArea.Key);
+                            bookmark.LastSavedTitle = $"{mergedArea.Name} (Area)";
 
                             if (workItem.Depth < options.MaxDepth)
                             {
                                 foreach (var baseTerm in area.BaseTerms)
                                 {
-                                    EnqueueTermIfNew(bookmark, new TermWorkItem(baseTerm, area.Name, workItem.Depth + 1));
+                                    EnqueueTermIfNew(bookmark, new TermWorkItem(baseTerm, mergedArea.Name, workItem.Depth + 1));
                                 }
                             }
                         }
 
+                        bookmark.CompletedAreaPages.Add(canonicalTitle);
                         if (!canonicalTitle.Equals(normTitle, StringComparison.OrdinalIgnoreCase))
                         {
-                            bookmark.CompletedAreas.Add($"{normTitle}#");
+                            bookmark.CompletedAreaPages.Add(normTitle);
                         }
 
                         break;
@@ -378,6 +380,17 @@ public sealed class DictionaryBuilderRole : IDictionaryBuilder
                     case PageKind.Person:
                     {
                         var person = _entityExtractor.ExtractPerson(page);
+                        var filteredRelated = new List<string>(person.RelatedDomainTitles.Count);
+                        foreach (var relatedTitle in person.RelatedDomainTitles)
+                        {
+                            if (!bookmark.SkippedNonMathsPages.Contains(relatedTitle) &&
+                                !await _store.IsIrrelevantAsync(relatedTitle, cancellationToken).ConfigureAwait(false))
+                            {
+                                filteredRelated.Add(relatedTitle);
+                            }
+                        }
+
+                        person = person with { RelatedDomainTitles = filteredRelated };
                         await _store.UpsertPersonAsync(person, cancellationToken).ConfigureAwait(false);
                         bookmark.CompletedPeople.Add(canonicalTitle);
                         if (!canonicalTitle.Equals(normTitle, StringComparison.OrdinalIgnoreCase))
@@ -573,14 +586,38 @@ public sealed class DictionaryBuilderRole : IDictionaryBuilder
                 term.PageTitle,
                 term.WikipediaUrl);
         }
-        else if (term.Kind == TermKind.Structure && term.Axioms.Count == 0 && string.IsNullOrWhiteSpace(term.FormalDefinition))
+        else if (term.Kind == TermKind.AxiomatisedStructure && term.Axioms.Count == 0 && string.IsNullOrWhiteSpace(term.FormalDefinition))
         {
             _logger.Warning(
-                "Maths structure lacks extracted axioms and formal definition. RunId={RunId}, PageTitle={PageTitle}, Url={Url}",
+                "Axiomatised structure lacks extracted axioms and formal definition. RunId={RunId}, PageTitle={PageTitle}, Url={Url}",
                 bookmark.RunId,
                 term.PageTitle,
                 term.WikipediaUrl);
         }
+    }
+
+    private async Task<MathsArea> MergeWithExistingAreaAsync(MathsArea incoming, CancellationToken cancellationToken)
+    {
+        var existing = await _store.GetAreaAsync(incoming.Key, cancellationToken).ConfigureAwait(false);
+        if (existing is null)
+        {
+            return incoming;
+        }
+
+        var mergedTerms = existing.BaseTerms
+            .Concat(incoming.BaseTerms)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var bestDescription = incoming.TopLevelDescription.Length >= existing.TopLevelDescription.Length
+            ? incoming.TopLevelDescription
+            : existing.TopLevelDescription;
+
+        return incoming with
+        {
+            TopLevelDescription = bestDescription,
+            BaseTerms = mergedTerms
+        };
     }
 
     private async Task RecordIrrelevancyAsync(

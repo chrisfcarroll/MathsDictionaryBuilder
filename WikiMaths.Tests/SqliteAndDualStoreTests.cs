@@ -46,8 +46,8 @@ public sealed class SqliteAndDualStoreTests
             await using var check1 = new SqliteMathsDictionaryStore(db1);
             await using var check2 = new SqliteMathsDictionaryStore(db2);
 
-            var t1 = Assert.IsType<MathsStructure>(await check1.GetTermAsync("Group (mathematics)"));
-            var t2 = Assert.IsType<MathsStructure>(await check2.GetTermAsync("Group (mathematics)"));
+            var t1 = Assert.IsType<AxiomatisedStructure>(await check1.GetTermAsync("Group (mathematics)"));
+            var t2 = Assert.IsType<AxiomatisedStructure>(await check2.GetTermAsync("Group (mathematics)"));
             Assert.Equal(DefinitionForm.FormalAndAxiomatised, t1.DefinitionForm);
             Assert.Equal(term.InformalDefinition, t1.InformalDefinition);
             Assert.Equal(term.FormalDefinition, t1.FormalDefinition);
@@ -117,7 +117,7 @@ public sealed class SqliteAndDualStoreTests
             .WithProperty("EntityKey").WithValue("Group (mathematics)");
     }
 
-    private static MathsTerm CreateSampleStructure(string title) => new MathsStructure(
+    private static MathsTerm CreateSampleStructure(string title) => new AxiomatisedStructure(
         PageTitle: title,
         DisplayName: title,
         WikipediaUrl: MathsTerm.BuildWikipediaUrl(title),

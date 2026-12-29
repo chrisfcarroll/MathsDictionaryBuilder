@@ -11,8 +11,8 @@ public static class PageFeatureBuilder
     public static IReadOnlyList<LabelSpec> TaxonomyLabels { get; } =
     [
         new(PageKind.InformalMathsObject, "informal or umbrella mathematical concept", "Umbrella or primitive mathematical noun without a single formal definition or axiom list: number, quantity, shape, space, number line, axiom, theorem (concept), mathematical proof."),
-        new(PageKind.DefinedMathsObject, "formally defined mathematical object", "Mathematical noun defined explicitly in terms of simpler objects: prime number, integer, rational number, Diophantine equation, graph of a function, line segment, circle, scheme, matrix."),
-        new(PageKind.MathsStructure, "axiomatised mathematical structure or axiom system", "Mathematical structure or axiom system defined by axioms: group, ring, field, vector space, metric space, topological space, natural numbers (Peano axioms), real numbers, set theory (ZFC), Euclid's axioms."),
+        new(PageKind.DefinedMathsObject, "formally defined mathematical object", "Mathematical noun defined explicitly in terms of simpler objects: prime number, Diophantine equation, graph of a function, line segment, circle, scheme, matrix."),
+        new(PageKind.AxiomatisedStructure, "axiomatised mathematical structure, number system, or axiom system", "Structure, number system, or axiom system characterized by axioms: set, natural number, integer, rational number, real number, complex number, group, ring, field, vector space, metric space, topological space, Euclidean space, Peano axioms, ZFC, Euclid's axioms."),
         new(PageKind.MathsOperation, "mathematical operation, function, or algorithm", "Operation, operator, map, transform, or algorithm acting on objects: binary operation, addition, derivative, Fourier transform."),
         new(PageKind.MathsProperty, "mathematical property or adjective", "Unary predicate or adjective of mathematical objects: open, closed, continuous, analytic, compact, abelian, associative, commutative."),
         new(PageKind.MathsRelationship, "mathematical relation or ordering", "Relation mapping objects to truth values: equality, partial order, equivalence relation, congruence, isomorphism, divisibility, orthogonality, implicit function."),
@@ -72,7 +72,6 @@ public static class PageFeatureBuilder
             return true;
         }
 
-        // Accept both British ("Maths*") and American ("Math*") spellings from external LLMs
         switch (norm.ToLowerInvariant())
         {
             case "informalobject":
@@ -95,7 +94,7 @@ public static class PageFeatureBuilder
             case "axiomatisedstructure":
             case "axiomatizedstructure":
             case "axiomsystem":
-                kind = PageKind.MathsStructure;
+                kind = PageKind.AxiomatisedStructure;
                 return true;
             case "operation":
             case "mathoperation":

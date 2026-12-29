@@ -181,6 +181,7 @@ public sealed class CrawlBookmarkDto
     public List<SeedFragmentDto> PendingSeeds { get; set; } = [];
     public List<TermWorkItemDto> PendingTerms { get; set; } = [];
     public List<string> CompletedAreas { get; set; } = [];
+    public List<string> CompletedAreaPages { get; set; } = [];
     public List<string> CompletedTerms { get; set; } = [];
     public List<string> CompletedPeople { get; set; } = [];
     public List<string> CompletedPublications { get; set; } = [];
@@ -201,6 +202,7 @@ public sealed class CrawlBookmarkDto
             .Select(t => new TermWorkItemDto { PageTitle = t.PageTitle, SourceArea = t.SourceArea, Depth = t.Depth })
             .ToList(),
         CompletedAreas = [.. b.CompletedAreas],
+        CompletedAreaPages = [.. b.CompletedAreaPages],
         CompletedTerms = [.. b.CompletedTerms],
         CompletedPeople = [.. b.CompletedPeople],
         CompletedPublications = [.. b.CompletedPublications],
@@ -222,6 +224,7 @@ public sealed class CrawlBookmarkDto
             .Select(t => new TermWorkItem(t.PageTitle, t.SourceArea, t.Depth))
             .ToList(),
         CompletedAreas = new HashSet<string>(CompletedAreas, StringComparer.OrdinalIgnoreCase),
+        CompletedAreaPages = new HashSet<string>(CompletedAreaPages, StringComparer.OrdinalIgnoreCase),
         CompletedTerms = new HashSet<string>(CompletedTerms, StringComparer.OrdinalIgnoreCase),
         CompletedPeople = new HashSet<string>(CompletedPeople, StringComparer.OrdinalIgnoreCase),
         CompletedPublications = new HashSet<string>(CompletedPublications, StringComparer.OrdinalIgnoreCase),

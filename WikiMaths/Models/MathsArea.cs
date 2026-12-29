@@ -10,5 +10,8 @@ public sealed record MathsArea(
     IReadOnlyList<string> BaseTerms,
     DateTimeOffset ScrapedAtUtc)
 {
-    public string Key => $"{MathsTerm.NormalizeKey(SourcePageTitle)}#{SectionAnchor}";
+    /// <summary>
+    /// Canonical key coalescing a seed subheading (e.g. Mathematics#Number_theory) with its dedicated main article (Number theory).
+    /// </summary>
+    public string Key => MathsTerm.NormalizeKey(!string.IsNullOrWhiteSpace(MainArticleTitle) ? MainArticleTitle : Name);
 }

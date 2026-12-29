@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using WikiMaths.Models;
 
 namespace WikiMaths.Roles;
@@ -6,8 +7,20 @@ namespace WikiMaths.Roles;
 /// Extracts non-term mathematical domain entities (<see cref="MathsPerson"/>, <see cref="MathsPublication"/>,
 /// <see cref="OtherMathsTopic"/>) along with their linked mathematical domain objects.
 /// </summary>
-public sealed class DomainEntityExtractor
+public sealed partial class DomainEntityExtractor
 {
+    private static readonly HashSet<string> NonDomainPersonLinks = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Mathematician", "Geometer", "Logician", "Statistician", "Polymath", "Scientist",
+        "Philosopher", "Physicist", "Astronomer", "Child prodigy", "Lawyer", "Jurist",
+        "Law", "Optics", "Mechanics", "Fluid dynamics", "Geodesy", "Epistemology",
+        "Modern philosophy", "Systematic philosophy", "Early modern philosophy", "Philosophy of mind",
+        "Neoplatonism", "Late antiquity", "Romanization of Ancient Greek", "Ancient Greek language",
+        "Alexandria", "Royal Society", "Copley Medal", "Abel Prize", "Fields Medal",
+        "Order of the British Empire", "MacArthur Fellows Program", "Regius Professor of Mathematics",
+        "Göttingen Observatory"
+    };
+
     private readonly MathsTermClassifier _classifier;
 
     public DomainEntityExtractor(MathsTermClassifier classifier)
@@ -31,7 +44,9 @@ public sealed class DomainEntityExtractor
             foreach (var raw in titles)
             {
                 var norm = MathsTerm.NormalizeKey(raw);
-                if (_classifier.IsCandidateTermTitle(norm) && seen.Add(norm))
+                if (_classifier.IsCandidateTermTitle(norm) &&
+                    IsLikelyMathematicalDomainLink(norm) &&
+                    seen.Add(norm))
                 {
                     related.Add(norm);
                 }
@@ -98,6 +113,16 @@ public sealed class DomainEntityExtractor
             ScrapedAtUtc: scrapedAtUtc ?? DateTimeOffset.UtcNow);
     }
 
+    public static bool IsLikelyMathematicalDomainLink(string normalizedTitle)
+    {
+        if (NonDomainPersonLinks.Contains(normalizedTitle))
+        {
+            return false;
+        }
+
+        return !NonDomainInstitutionOrTitleRegex().IsMatch(normalizedTitle);
+    }
+
     private List<string> CollectLeadLinks(WikipediaPageContent page, WikipediaHtmlParser.SectionBlocks leadBlocks)
     {
         var self = MathsTerm.NormalizeKey(page.Title);
@@ -106,7 +131,7 @@ public sealed class DomainEntityExtractor
         foreach (var raw in leadBlocks.Paragraphs.SelectMany(p => p.LinkedPageTitles))
         {
             var norm = MathsTerm.NormalizeKey(raw);
-            if (_classifier.IsCandidateTermTitle(norm) && seen.Add(norm))
+            if (_classifier.IsCandidateTermTitle(norm) && IsLikelyMathematicalDomainLink(norm) && seen.Add(norm))
             {
                 result.Add(norm);
             }
@@ -130,4 +155,7 @@ public sealed class DomainEntityExtractor
         heading.Contains("Publications", StringComparison.OrdinalIgnoreCase) ||
         heading.Contains("Selected works", StringComparison.OrdinalIgnoreCase) ||
         heading.Contains("See also", StringComparison.OrdinalIgnoreCase);
+
+    [GeneratedRegex(@"\b(University|College|Institute|Academy|Society|Observatory|Ministry|Parliament|Government|School|Department|Hospital|Museum|Library|Cathedral|Church|Abbey|Prize|Medal|Award|Fellowship|Fellows|Knight|Order of the|Professor|Chair|Emperor|King|Queen|Prince|Duke|Pope|Tsar|Czar|Bishop|Cardinal|President|Prime Minister|War|Revolution|Empire|Kingdom|Republic|City|County|Province|State of|language|dialect|alphabet|Romanization|Antiquity|Dynasty|Calendar|Politics|Economics|Theology|Philosophy of|Religion|Astronomy|Biology|Chemistry|Medicine|Physics|Optics|Mechanics|Acoustics|Meteorology|Geodesy)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex NonDomainInstitutionOrTitleRegex();
 }

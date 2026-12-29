@@ -4,7 +4,7 @@ public enum PageKind
 {
     InformalMathsObject = 0,
     DefinedMathsObject = 1,
-    MathsStructure = 2,
+    AxiomatisedStructure = 2,
     MathsOperation = 3,
     MathsProperty = 4,
     MathsRelationship = 5,
@@ -20,7 +20,7 @@ public enum TermKind
 {
     InformalObject = 0,
     DefinedObject = 1,
-    Structure = 2,
+    AxiomatisedStructure = 2,
     Operation = 3,
     Property = 4,
     Relationship = 5,
@@ -44,7 +44,7 @@ public sealed record PageClassification(
     public bool IsMathsTerm => Kind is
         PageKind.InformalMathsObject or
         PageKind.DefinedMathsObject or
-        PageKind.MathsStructure or
+        PageKind.AxiomatisedStructure or
         PageKind.MathsOperation or
         PageKind.MathsProperty or
         PageKind.MathsRelationship or
@@ -54,7 +54,7 @@ public sealed record PageClassification(
     {
         PageKind.InformalMathsObject => TermKind.InformalObject,
         PageKind.DefinedMathsObject => TermKind.DefinedObject,
-        PageKind.MathsStructure => TermKind.Structure,
+        PageKind.AxiomatisedStructure => TermKind.AxiomatisedStructure,
         PageKind.MathsOperation => TermKind.Operation,
         PageKind.MathsProperty => TermKind.Property,
         PageKind.MathsRelationship => TermKind.Relationship,

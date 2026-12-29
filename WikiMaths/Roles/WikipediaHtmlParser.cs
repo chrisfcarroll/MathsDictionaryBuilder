@@ -325,6 +325,9 @@ public static partial class WikipediaHtmlParser
             .Replace("\uFEFF", string.Empty);
 
         decoded = MultiWhitespaceRegex().Replace(decoded, " ").Trim();
+        // Remove pronunciation parentheticals such as "(UK: /.../, US: /.../)" or "(/.../)"
+        decoded = PronunciationParenRegex().Replace(decoded, string.Empty);
+        decoded = MultiWhitespaceRegex().Replace(decoded, " ").Trim();
         // Clean stray spaces before punctuation
         decoded = SpaceBeforePunctuationRegex().Replace(decoded, "$1");
         return decoded;
@@ -440,7 +443,89 @@ public static partial class WikipediaHtmlParser
         result = EditSectionSpanRegex().Replace(result, string.Empty);
         // Remove <annotation> inside MathML so TeX source doesn't get concatenated with rendered MathML tokens
         result = MathAnnotationRegex().Replace(result, string.Empty);
+        result = RenderMathMlFractions(result);
         return result;
+    }
+
+    private static string RenderMathMlFractions(string html)
+    {
+        if (!html.Contains("<mfrac", StringComparison.OrdinalIgnoreCase))
+        {
+            return html;
+        }
+
+        var sb = new StringBuilder(html.Length);
+        var pos = 0;
+        while (pos < html.Length)
+        {
+            var m = MfracOpenRegex().Match(html, pos);
+            if (!m.Success)
+            {
+                sb.Append(html, pos, html.Length - pos);
+                break;
+            }
+
+            sb.Append(html, pos, m.Index - pos);
+            var innerStart = m.Index + m.Length;
+            var closeIdx = FindMatchingClosingTag(html, "mfrac", innerStart);
+            if (closeIdx < 0)
+            {
+                sb.Append(html, m.Index, html.Length - m.Index);
+                break;
+            }
+
+            var inner = html[innerStart..closeIdx];
+            var children = ExtractImmediateXmlChildren(inner);
+            if (children.Count >= 2)
+            {
+                var num = CleanInlineSpacing(StripTags(RenderMathMlFractions(children[0])));
+                var den = CleanInlineSpacing(StripTags(RenderMathMlFractions(children[1])));
+                var numOut = num.Length > 1 && num.Contains(' ') ? $"({num})" : num;
+                var denOut = den.Length > 1 && den.Contains(' ') ? $"({den})" : den;
+                sb.Append(numOut).Append('/').Append(denOut);
+            }
+            else
+            {
+                sb.Append(inner);
+            }
+
+            pos = closeIdx + "</mfrac>".Length;
+        }
+
+        return sb.ToString();
+    }
+
+    private static List<string> ExtractImmediateXmlChildren(string xml)
+    {
+        var children = new List<string>(2);
+        var pos = 0;
+        while (pos < xml.Length)
+        {
+            var lt = xml.IndexOf('<', pos);
+            if (lt < 0 || lt + 1 >= xml.Length) break;
+            if (xml[lt + 1] == '/') { pos = lt + 2; continue; }
+
+            var tagEnd = lt + 1;
+            while (tagEnd < xml.Length && (char.IsLetterOrDigit(xml[tagEnd]) || xml[tagEnd] == ':')) tagEnd++;
+            var tagName = xml[(lt + 1)..tagEnd];
+            var gt = xml.IndexOf('>', tagEnd);
+            if (gt < 0 || string.IsNullOrEmpty(tagName)) break;
+
+            if (xml[gt - 1] == '/')
+            {
+                children.Add(xml[lt..(gt + 1)]);
+                pos = gt + 1;
+                continue;
+            }
+
+            var closeIdx = FindMatchingClosingTag(xml, tagName, gt + 1);
+            if (closeIdx < 0) break;
+            var endAfterClose = closeIdx + tagName.Length + 3;
+            children.Add(xml[lt..Math.Min(endAfterClose, xml.Length)]);
+            pos = endAfterClose;
+        }
+
+        return children;
     }
 
     private static string RemoveDivsByClass(string html, string[] excludedClasses)
@@ -879,6 +964,12 @@ public static partial class WikipediaHtmlParser
 
     [GeneratedRegex(@"<annotation\b[^>]*>.*?</annotation>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
     private static partial Regex MathAnnotationRegex();
+
+    [GeneratedRegex(@"<mfrac\b[^>]*>", RegexOptions.IgnoreCase)]
+    private static partial Regex MfracOpenRegex();
+
+    [GeneratedRegex(@"\s*\((?:(?:UK|US|listen|pronunciation|English)?[:\s]*\/[^/\)]{2,60}\/[,\s;]*)+\)", RegexOptions.IgnoreCase)]
+    private static partial Regex PronunciationParenRegex();
 
     [GeneratedRegex(@"<[^>]+>", RegexOptions.Singleline)]
     private static partial Regex HtmlTagRegex();

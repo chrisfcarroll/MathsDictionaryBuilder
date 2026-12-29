@@ -71,7 +71,7 @@ public abstract record MathsTerm(
                 axioms, markdownAxioms, operations, markdownOperations,
                 glossOrLeadSection, isGlossFallbackToLead, tableOfContentsMarkdown,
                 referencedTermTitles, areas, scrapedAtUtc, classificationConfidence, classificationSource),
-            TermKind.Structure => new MathsStructure(
+            TermKind.AxiomatisedStructure => new AxiomatisedStructure(
                 pageTitle, displayName, wikipediaUrl,
                 informalDefinition, markdownInformalDefinition, formalDefinition, markdownFormalDefinition, definitionForm,
                 axioms, markdownAxioms, operations, markdownOperations,
@@ -183,8 +183,8 @@ public sealed record DefinedMathsObject(
     public override TermKind Kind => TermKind.DefinedObject;
 }
 
-/// <summary>Axiomatised mathematical structure or axiom system (e.g. Group, Vector space, Natural number, Real number, Peano axioms, ZFC).</summary>
-public sealed record MathsStructure(
+/// <summary>Axiomatised mathematical structure or number/axiom system (e.g. Set, Natural number, Integer, Rational, Real, Group, Vector space, Peano axioms, ZFC).</summary>
+public sealed record AxiomatisedStructure(
     string PageTitle,
     string DisplayName,
     string WikipediaUrl,
@@ -212,7 +212,7 @@ public sealed record MathsStructure(
         GlossOrLeadSection, IsGlossFallbackToLead, TableOfContentsMarkdown,
         ReferencedTermTitles, Areas, ScrapedAtUtc, ClassificationConfidence, ClassificationSource)
 {
-    public override TermKind Kind => TermKind.Structure;
+    public override TermKind Kind => TermKind.AxiomatisedStructure;
 }
 
 /// <summary>Operations, functions, maps, operators, transforms, and algorithms acting on mathematical objects.</summary>

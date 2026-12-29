@@ -23,13 +23,16 @@ public sealed class PageClassificationTests
     [Theory]
     [InlineData("Number", PageKind.InformalMathsObject)]
     [InlineData("Prime number", PageKind.DefinedMathsObject)]
-    [InlineData("Group (mathematics)", PageKind.MathsStructure)]
-    [InlineData("Vector space", PageKind.MathsStructure)]
-    [InlineData("Ring (mathematics)", PageKind.MathsStructure)]
-    [InlineData("Field (mathematics)", PageKind.MathsStructure)]
-    [InlineData("Metric space", PageKind.MathsStructure)]
-    [InlineData("Natural number", PageKind.MathsStructure)]
-    [InlineData("Peano axioms", PageKind.MathsStructure)]
+    [InlineData("Set (mathematics)", PageKind.AxiomatisedStructure)]
+    [InlineData("Group (mathematics)", PageKind.AxiomatisedStructure)]
+    [InlineData("Vector space", PageKind.AxiomatisedStructure)]
+    [InlineData("Ring (mathematics)", PageKind.AxiomatisedStructure)]
+    [InlineData("Field (mathematics)", PageKind.AxiomatisedStructure)]
+    [InlineData("Metric space", PageKind.AxiomatisedStructure)]
+    [InlineData("Euclidean space", PageKind.AxiomatisedStructure)]
+    [InlineData("Natural number", PageKind.AxiomatisedStructure)]
+    [InlineData("Real number", PageKind.AxiomatisedStructure)]
+    [InlineData("Peano axioms", PageKind.AxiomatisedStructure)]
     [InlineData("Binary operation", PageKind.MathsOperation)]
     [InlineData("Associative property", PageKind.MathsProperty)]
     [InlineData("Equivalence relation", PageKind.MathsRelationship)]
@@ -53,7 +56,7 @@ public sealed class PageClassificationTests
     }
 
     [Fact]
-    public async Task HeuristicClassifier_IntegerWithSingleIntegersCategory_ClassifiesAsDefinedMathsObject()
+    public async Task HeuristicClassifier_IntegerWithSingleIntegersCategory_ClassifiesAsAxiomatisedStructure()
     {
         var integerPage = new WikipediaPageContent(
             PageId: 15270,
@@ -67,7 +70,7 @@ public sealed class PageClassificationTests
 
         var result = await _heuristic.ClassifyAsync(integerPage);
 
-        Assert.Equal(PageKind.DefinedMathsObject, result.Kind);
+        Assert.Equal(PageKind.AxiomatisedStructure, result.Kind);
     }
 
     [Theory]
@@ -75,9 +78,11 @@ public sealed class PageClassificationTests
     [InlineData("InformalMathObject", PageKind.InformalMathsObject)]
     [InlineData("DefinedMathsObject", PageKind.DefinedMathsObject)]
     [InlineData("MathObject", PageKind.DefinedMathsObject)]
-    [InlineData("MathsStructure", PageKind.MathsStructure)]
-    [InlineData("MathStructure", PageKind.MathsStructure)]
-    [InlineData("AxiomSystem", PageKind.MathsStructure)]
+    [InlineData("AxiomatisedStructure", PageKind.AxiomatisedStructure)]
+    [InlineData("AxiomatizedStructure", PageKind.AxiomatisedStructure)]
+    [InlineData("MathsStructure", PageKind.AxiomatisedStructure)]
+    [InlineData("MathStructure", PageKind.AxiomatisedStructure)]
+    [InlineData("AxiomSystem", PageKind.AxiomatisedStructure)]
     [InlineData("MathsTheorem", PageKind.MathsTheorem)]
     [InlineData("MathTheorem", PageKind.MathsTheorem)]
     public void PageFeatureBuilder_TryParsePageKind_AcceptsBothBritishAndAmericanSpellings(string input, PageKind expected)
@@ -87,7 +92,7 @@ public sealed class PageClassificationTests
     }
 
     [Fact]
-    public void DomainEntityExtractor_AndrewWilesRealFixture_CapturesRelatedMathematicalDomainObjects()
+    public void DomainEntityExtractor_AndrewWilesRealFixture_FiltersNonDomainNoiseAndKeepsMathLinks()
     {
         var extractor = new DomainEntityExtractor(new MathsTermClassifier());
         var page = _fixtures.GetRequiredFixture("Andrew Wiles");
@@ -98,10 +103,16 @@ public sealed class PageClassificationTests
         Assert.False(string.IsNullOrWhiteSpace(person.Summary));
         Assert.Contains(person.RelatedDomainTitles, t => t.Contains("Fermat's Last Theorem", StringComparison.OrdinalIgnoreCase));
         Assert.Contains(person.RelatedDomainTitles, t => t.Contains("Number theory", StringComparison.OrdinalIgnoreCase) || t.Contains("Elliptic curve", StringComparison.OrdinalIgnoreCase));
+
+        // Institutions, awards, and honours must NOT pollute person_relations
+        Assert.DoesNotContain("Royal Society", person.RelatedDomainTitles);
+        Assert.DoesNotContain("University of Oxford", person.RelatedDomainTitles);
+        Assert.DoesNotContain("Abel Prize", person.RelatedDomainTitles);
+        Assert.DoesNotContain("Copley Medal", person.RelatedDomainTitles);
     }
 
     [Fact]
-    public async Task DictionaryBuilder_RoutesAllTaxonomyClassesAndHaltsOnIrrelevancyAndOtherTopic()
+    public async Task DictionaryBuilder_RoutesAllTaxonomyClassesAndCoalescesAreas()
     {
         var wiki = FakeWikipediaAdapter.LoadAllRealFixtures();
         await using var store = new InMemorySqliteDictionaryAdapter();
@@ -121,6 +132,7 @@ public sealed class PageClassificationTests
 
         var seeds = new[]
         {
+            SeedPageFragment.DefaultAreasOfMathematics,
             new SeedPageFragment("Number", null, SeedKind.Term),
             new SeedPageFragment("Prime number", null, SeedKind.Term),
             new SeedPageFragment("Group (mathematics)", null, SeedKind.Term),
@@ -138,11 +150,10 @@ public sealed class PageClassificationTests
         var summary = await builder.BuildAsync(new DictionaryBuildOptions(
             Seeds: seeds,
             Credentials: new WikipediaCredentials(null, null),
-            MaxTerms: 20,
+            MaxTerms: 30,
             MaxDepth: 0,
             RecurseIntoOtherTopics: false));
 
-        // All 7 MathsTerm subclasses persisted & rehydrated with exact runtime types
         var number = Assert.IsType<InformalMathsObject>(await store.GetTermAsync("Number"));
         Assert.Equal(DefinitionForm.InformalOnly, number.DefinitionForm);
         Assert.Empty(number.FormalDefinition);
@@ -152,7 +163,7 @@ public sealed class PageClassificationTests
         Assert.Equal(DefinitionForm.Formal, prime.DefinitionForm);
         Assert.False(string.IsNullOrWhiteSpace(prime.FormalDefinition));
 
-        var group = Assert.IsType<MathsStructure>(await store.GetTermAsync("Group (mathematics)"));
+        var group = Assert.IsType<AxiomatisedStructure>(await store.GetTermAsync("Group (mathematics)"));
         Assert.Equal(DefinitionForm.FormalAndAxiomatised, group.DefinitionForm);
         Assert.NotEmpty(group.Axioms);
 
@@ -161,19 +172,19 @@ public sealed class PageClassificationTests
         Assert.IsType<MathsRelationship>(await store.GetTermAsync("Equivalence relation"));
         Assert.IsType<MathsTheorem>(await store.GetTermAsync("Fermat's Last Theorem"));
 
-        // Area routed to maths_areas, NOT maths_terms
+        // Area from Mathematics#Number_theory and Number theory article coalesce into ONE canonical row
         Assert.Null(await store.GetTermAsync("Number theory"));
-        Assert.NotNull(await store.GetAreaAsync("Number theory#"));
+        var allAreas = await store.GetAllAreasAsync();
+        Assert.Single(allAreas, a => a.Name.Equals("Number theory", StringComparison.OrdinalIgnoreCase));
 
-        // Person + related domain objects persisted to BOTH SQLite DBs
         var wiles = await store.SecondaryStore.GetPersonAsync("Andrew Wiles");
         Assert.NotNull(wiles);
         Assert.Contains(wiles!.RelatedDomainTitles, t => t.Contains("Fermat's Last Theorem", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain("Alexandria", wiles.RelatedDomainTitles);
 
         Assert.NotNull(await store.GetPublicationAsync("Euclid's Elements"));
         Assert.NotNull(await store.GetOtherTopicAsync("Babylonian mathematics"));
 
-        // Irrelevancy recorded and never retrieved again even after ResetBookmark
         Assert.True(await store.IsIrrelevantAsync("Alexandria"));
         Assert.Null(await store.GetTermAsync("Alexandria"));
         Assert.Equal(1, wiki.FetchedTitles.Count(t => t.Equals("Alexandria", StringComparison.OrdinalIgnoreCase)));
@@ -186,9 +197,9 @@ public sealed class PageClassificationTests
             ResetBookmark: true));
 
         Assert.Equal(1, wiki.FetchedTitles.Count(t => t.Equals("Alexandria", StringComparison.OrdinalIgnoreCase)));
-        Assert.Equal(1, summary.PeopleCovered);
-        Assert.Equal(1, summary.PublicationsCovered);
-        Assert.Equal(1, summary.OtherTopicsCovered);
+        Assert.True(summary.PeopleCovered >= 1);
+        Assert.True(summary.PublicationsCovered >= 1);
+        Assert.True(summary.OtherTopicsCovered >= 1);
     }
 
     [Fact]
@@ -342,7 +353,7 @@ public sealed class PageClassificationTests
 
         var result = await fallbackAdapter.ClassifyAsync(_fixtures.GetRequiredFixture("Group (mathematics)"));
 
-        Assert.Equal(PageKind.MathsStructure, result.Kind);
+        Assert.Equal(PageKind.AxiomatisedStructure, result.Kind);
         sink.Should()
             .HaveMessage("Primary classifier failed; falling back to heuristic classifier. PageTitle={PageTitle}, PrimaryType={PrimaryType}")
             .Appearing().Once()

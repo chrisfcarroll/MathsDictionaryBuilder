@@ -15,13 +15,14 @@ public sealed class MathsTermExtractorTests
     {
         var page = _fixtures.GetRequiredFixture("Group (mathematics)");
 
-        var term = _extractor.Extract(page, ["Algebra"], kind: TermKind.Structure);
+        var term = _extractor.Extract(page, ["Algebra"], kind: TermKind.AxiomatisedStructure);
 
-        Assert.IsType<MathsStructure>(term);
+        Assert.IsType<AxiomatisedStructure>(term);
         Assert.Equal("Group (mathematics)", term.PageTitle);
         Assert.Equal(DefinitionForm.FormalAndAxiomatised, term.DefinitionForm);
         Assert.False(term.IsInformalOnly);
         Assert.False(string.IsNullOrWhiteSpace(term.InformalDefinition));
+        Assert.NotEqual(term.InformalDefinition, term.FormalDefinition);
         Assert.Contains("set", term.FormalDefinition, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("binary operation", term.FormalDefinition, StringComparison.OrdinalIgnoreCase);
 
@@ -65,16 +66,45 @@ public sealed class MathsTermExtractorTests
     }
 
     [Fact]
-    public void Extract_NaturalNumberRealFixture_CapturesInformalAndPeanoAxioms()
+    public void Extract_NaturalNumberAndRealNumberFixtures_ExtractPeanoAndRealAxioms()
     {
-        var page = _fixtures.GetRequiredFixture("Natural number");
+        var natural = _extractor.Extract(_fixtures.GetRequiredFixture("Natural number"), ["Number theory"], kind: TermKind.AxiomatisedStructure);
+        Assert.IsType<AxiomatisedStructure>(natural);
+        Assert.False(string.IsNullOrWhiteSpace(natural.InformalDefinition));
+        Assert.NotEmpty(natural.Axioms);
+        Assert.True(natural.DefinitionForm is DefinitionForm.Axiomatised or DefinitionForm.FormalAndAxiomatised);
 
-        var term = _extractor.Extract(page, ["Number theory"], kind: TermKind.Structure);
+        var real = _extractor.Extract(_fixtures.GetRequiredFixture("Real number"), ["Number theory"], kind: TermKind.AxiomatisedStructure);
+        Assert.IsType<AxiomatisedStructure>(real);
+        Assert.NotEmpty(real.Axioms);
+        Assert.True(real.DefinitionForm is DefinitionForm.Axiomatised or DefinitionForm.FormalAndAxiomatised);
+    }
 
-        Assert.IsType<MathsStructure>(term);
-        Assert.False(string.IsNullOrWhiteSpace(term.InformalDefinition));
-        Assert.NotEmpty(term.Axioms);
-        Assert.True(term.DefinitionForm is DefinitionForm.Axiomatised or DefinitionForm.FormalAndAxiomatised);
+    [Fact]
+    public void Extract_EuclideanSpaceRealFixture_SkipsHistorySubsectionAndUsesTechnicalDefinition()
+    {
+        var page = _fixtures.GetRequiredFixture("Euclidean space");
+
+        var term = _extractor.Extract(page, ["Geometry"], kind: TermKind.AxiomatisedStructure);
+
+        Assert.IsType<AxiomatisedStructure>(term);
+        Assert.DoesNotContain("Ancient Greeks introduced", term.FormalDefinition, StringComparison.OrdinalIgnoreCase);
+        Assert.False(string.IsNullOrWhiteSpace(term.FormalDefinition));
+        Assert.NotEqual(term.InformalDefinition, term.FormalDefinition);
+    }
+
+    [Fact]
+    public void WikipediaHtmlParser_RendersMathMlFractionsAndStripsPronunciationIpa()
+    {
+        var html = """
+            <p>A Cartesian system (UK: <span class="IPA">/kɑːrˈtiːzjən/</span>, US: <span class="IPA">/kɑːrˈtiːʒən/</span>) uses the fraction <math><mfrac><mi>p</mi><mi>q</mi></mfrac></math>.</p>
+            """;
+
+        var extracted = WikipediaHtmlParser.ConvertFragment(html);
+
+        Assert.Contains("p/q", extracted.PlainText);
+        Assert.DoesNotContain("kɑːr", extracted.PlainText);
+        Assert.DoesNotContain("UK:", extracted.PlainText);
     }
 
     [Fact]
@@ -82,9 +112,9 @@ public sealed class MathsTermExtractorTests
     {
         var page = _fixtures.GetRequiredFixture("Vector space");
 
-        var term = _extractor.Extract(page, ["Algebra"], kind: TermKind.Structure);
+        var term = _extractor.Extract(page, ["Algebra"], kind: TermKind.AxiomatisedStructure);
 
-        Assert.IsType<MathsStructure>(term);
+        Assert.IsType<AxiomatisedStructure>(term);
         Assert.Contains("field", term.TextDefinition, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("https://en.wikipedia.org/wiki/Field_(mathematics)", term.MarkdownDefinition);
 
@@ -107,7 +137,7 @@ public sealed class MathsTermExtractorTests
     [Fact]
     public void Extract_MetricSpaceAndRingAndFieldRealFixtures_ExtractStructuredFields()
     {
-        var metric = _extractor.Extract(_fixtures.GetRequiredFixture("Metric space"), kind: TermKind.Structure);
+        var metric = _extractor.Extract(_fixtures.GetRequiredFixture("Metric space"), kind: TermKind.AxiomatisedStructure);
         Assert.Contains("ordered pair", metric.TextDefinition, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("metric", metric.TextDefinition, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("distance", metric.GlossOrLeadSection, StringComparison.OrdinalIgnoreCase);
@@ -115,13 +145,13 @@ public sealed class MathsTermExtractorTests
         Assert.NotEmpty(metric.Axioms);
         Assert.Contains("- Definition and illustration", metric.TableOfContentsMarkdown);
 
-        var ring = _extractor.Extract(_fixtures.GetRequiredFixture("Ring (mathematics)"), kind: TermKind.Structure);
+        var ring = _extractor.Extract(_fixtures.GetRequiredFixture("Ring (mathematics)"), kind: TermKind.AxiomatisedStructure);
         Assert.Contains("addition", ring.TextDefinition, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("multiplication", ring.TextDefinition, StringComparison.OrdinalIgnoreCase);
         Assert.NotEmpty(ring.Axioms);
         Assert.Contains("Algebraic structure", ring.GlossOrLeadSection, StringComparison.OrdinalIgnoreCase);
 
-        var field = _extractor.Extract(_fixtures.GetRequiredFixture("Field (mathematics)"), kind: TermKind.Structure);
+        var field = _extractor.Extract(_fixtures.GetRequiredFixture("Field (mathematics)"), kind: TermKind.AxiomatisedStructure);
         Assert.Contains("addition", field.TextDefinition, StringComparison.OrdinalIgnoreCase);
         Assert.NotEmpty(field.Axioms);
         Assert.False(field.IsGlossFallbackToLead);
@@ -137,11 +167,33 @@ public sealed class MathsTermExtractorTests
         Assert.Equal(DefinitionForm.Formal, prime.DefinitionForm);
         Assert.False(string.IsNullOrWhiteSpace(prime.InformalDefinition));
         Assert.Contains("natural number", prime.FormalDefinition, StringComparison.OrdinalIgnoreCase);
+        Assert.NotEqual(prime.InformalDefinition, prime.FormalDefinition);
         Assert.Contains("](https://en.wikipedia.org/wiki/", prime.MarkdownDefinition);
         Assert.Empty(prime.Axioms);
         Assert.Empty(prime.MarkdownAxioms);
         Assert.Contains("Number divisible only by 1 and itself", prime.GlossOrLeadSection);
         Assert.Contains("- Definition and examples", prime.TableOfContentsMarkdown);
+    }
+
+    [Fact]
+    public void Extract_LeadOnlyFormalDefinition_DoesNotDuplicateInformalAndFormalColumns()
+    {
+        var html = "<p>In mathematics, a Diophantine equation is a polynomial equation with integer coefficients.</p>";
+        var page = new WikipediaPageContent(
+            1234,
+            "Diophantine equation",
+            "Diophantine equation",
+            MathsTerm.BuildWikipediaUrl("Diophantine equation"),
+            html,
+            [],
+            ["Diophantine_equations"],
+            []);
+
+        var term = _extractor.Extract(page, kind: TermKind.DefinedObject);
+
+        Assert.Equal(DefinitionForm.Formal, term.DefinitionForm);
+        Assert.False(string.IsNullOrWhiteSpace(term.FormalDefinition));
+        Assert.Empty(term.InformalDefinition);
     }
 
     [Fact]
@@ -166,7 +218,7 @@ public sealed class MathsTermExtractorTests
             Categories: ["Algebraic structures"],
             InternalLinks: ["Set (mathematics)"]);
 
-        var term = _extractor.Extract(page, kind: TermKind.Structure);
+        var term = _extractor.Extract(page, kind: TermKind.AxiomatisedStructure);
 
         Assert.True(term.IsGlossFallbackToLead);
         Assert.Contains("most general algebraic structure", term.GlossOrLeadSection);
@@ -197,7 +249,7 @@ public sealed class MathsTermExtractorTests
             Categories: ["Mathematics"],
             InternalLinks: []);
 
-        var term = _extractor.Extract(page, kind: TermKind.Structure);
+        var term = _extractor.Extract(page, kind: TermKind.AxiomatisedStructure);
 
         Assert.Equal(2, term.Axioms.Count);
         Assert.Empty(term.MarkdownAxioms);

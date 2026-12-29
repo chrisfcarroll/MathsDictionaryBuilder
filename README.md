@@ -7,7 +7,7 @@ A .NET 10 (NativeAOT-compatible) hexagonal application that incrementally builds
 - **`MathsTerm`** (abstract; stores both `InformalDefinition` and `FormalDefinition` in plain text and hyperlinked Markdown, plus `DefinitionForm`: `InformalOnly`, `Formal`, `Axiomatised`, `FormalAndAxiomatised`) subclassed into:
   - `InformalMathsObject` — umbrella or primitive concepts with informal definitions only (e.g. *Number*, *Quantity*, *Shape*, *Number line*, *Axiom*, *Theorem*, *Mathematical proof*)
   - `DefinedMathsObject` — formally constructed objects (e.g. *Prime number*, *Integer*, *Rational number*, *Diophantine equation*, *Graph of a function*, *Scheme*)
-  - `MathsStructure` — axiomatised structures and axiom systems (e.g. *Group*, *Ring*, *Field*, *Vector space*, *Metric space*, *Natural number*, *Real number*, *Peano axioms*, *ZFC*, *Euclid's axioms*)
+  - `AxiomatisedStructure` — axiomatised structures, number systems, and axiom systems (e.g. *Set*, *Natural number*, *Integer*, *Rational number*, *Real number*, *Group*, *Ring*, *Field*, *Vector space*, *Metric space*, *Euclidean space*, *Peano axioms*, *ZFC*, *Euclid's axioms*)
   - `MathsOperation` — operations, functions, operators, transforms, algorithms (*Binary operation*, *Addition*, *Fourier transform*)
   - `MathsProperty` — mathematical adjectives / unary predicates (*Associative property*, *Continuous*, *Compact*, *Open*)
   - `MathsRelationship` — relations mapping objects to truth values (*Equivalence relation*, *Partial order*, *Equality*, *Isomorphism*, *Implicit function*)

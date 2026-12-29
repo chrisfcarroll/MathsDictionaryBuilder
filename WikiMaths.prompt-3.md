@@ -22,8 +22,8 @@ Rename all domain identifiers from `Math*` to `Maths*` and refine `MathsTerm` su
 2. **`DefinedMathsObject`** (`TermKind.DefinedObject`)
    - Mathematical nouns defined formally/constructively in terms of simpler concepts (e.g. *Prime number*, *Rational number*, *Integer*, *Diophantine equation*, *Graph of a function*, *Line segment*, *Circle*, *Scheme (mathematics)*).
    - Expected content: `FormalDefinition` (+ Markdown), plus `InformalDefinition` (+ Markdown) when available.
-3. **`MathsStructure`** (`TermKind.Structure`)
-   - Axiomatised mathematical structures and axiom systems characterized by axioms (e.g. *Group (mathematics)*, *Ring (mathematics)*, *Field (mathematics)*, *Vector space*, *Metric space*, *Natural number*, *Real number*, *Set (mathematics)*, *Peano axioms*, *Zermelo–Fraenkel set theory*, *Euclid's axioms*).
+3. **`AxiomatisedStructure`** (`TermKind.AxiomatisedStructure`)
+   - Axiomatised mathematical structures, defined number systems, and axiom systems characterized by axioms (e.g. *Set (mathematics)*, *Natural number*, *Integer*, *Rational number*, *Real number*, *Complex number*, *Group (mathematics)*, *Ring (mathematics)*, *Field (mathematics)*, *Vector space*, *Metric space*, *Euclidean space*, *Peano axioms*, *Zermelo–Fraenkel set theory*, *Euclid's axioms*).
    - Expected content: `Axioms` (+ Markdown when containing terms), plus `InformalDefinition` and optional `FormalDefinition` / `Operations`.
 4. **`MathsOperation`** (`TermKind.Operation`)
    - Operations, functions, operators, transforms, maps, and algorithms (e.g. *Binary operation*, *Addition*, *Fourier transform*).

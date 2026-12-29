@@ -19,6 +19,17 @@ public sealed partial class HeuristicPageClassifierAdapter : IPageClassifier
         "Formula", "Expression (mathematics)", "Variable (mathematics)", "Constant (mathematics)"
     };
 
+    private static readonly HashSet<string> CanonicalAxiomatisedStructureTitles = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Set (mathematics)", "Natural number", "Integer", "Rational number", "Real number",
+        "Complex number", "Quaternion", "Octonion", "Surreal number", "Hyperreal number",
+        "Ordinal number", "Cardinal number", "Group (mathematics)", "Ring (mathematics)",
+        "Field (mathematics)", "Vector space", "Metric space", "Topological space",
+        "Euclidean space", "Euclidean plane", "Hilbert space", "Banach space",
+        "Measure space", "Probability space", "Boolean algebra", "Lattice (order)",
+        "Category (mathematics)", "Peano axioms", "Zermelo–Fraenkel set theory"
+    };
+
     private readonly MathsTermClassifier _baseClassifier;
     private readonly MathsTermExtractor _termExtractor;
 
@@ -82,13 +93,11 @@ public sealed partial class HeuristicPageClassifierAdapter : IPageClassifier
             return new PageClassification(PageKind.Area, 0.92, "Heuristic", "Branch or subfield of mathematics");
         }
 
-        // General meta-concepts (Theorem, Axiom, Mathematical proof, Number, etc.) are InformalMathsObject, not named theorems
         if (InformalUmbrellaTitles.Contains(title))
         {
             return new PageClassification(PageKind.InformalMathsObject, 0.93, "Heuristic", "Umbrella or primitive mathematical concept");
         }
 
-        // Check Relationship before category-based Theorem so pages like Implicit function classify as Relationship
         if (IsMathsRelationship(title, shortDesc, opening, categories))
         {
             return new PageClassification(PageKind.MathsRelationship, 0.90, "Heuristic", "Mathematical relation or ordering");
@@ -109,28 +118,26 @@ public sealed partial class HeuristicPageClassifierAdapter : IPageClassifier
             return new PageClassification(PageKind.MathsOperation, 0.89, "Heuristic", "Mathematical operation, operator, or algorithm");
         }
 
-        if (IsMathsStructure(page, title, shortDesc, opening, categories))
+        if (IsAxiomatisedStructure(page, title, shortDesc, opening, categories))
         {
-            return new PageClassification(PageKind.MathsStructure, 0.91, "Heuristic", "Axiomatised mathematical structure or axiom system");
+            return new PageClassification(PageKind.AxiomatisedStructure, 0.91, "Heuristic", "Axiomatised mathematical structure, number system, or axiom system");
         }
 
-        // Distinguish formally defined objects from purely informal umbrella objects
-        var hasFormalDef = _termExtractor.HasFormalDefinitionSection(page) ||
-                           FormalLeadObjectRegex().IsMatch(opening);
-
-        return hasFormalDef
+        // Single shared formal-definition check prevents classifier/extractor contradictions
+        return _termExtractor.HasFormalDefinition(page)
             ? new PageClassification(PageKind.DefinedMathsObject, 0.87, "Heuristic", "Formally defined mathematical object")
             : new PageClassification(PageKind.InformalMathsObject, 0.82, "Heuristic", "Informally described mathematical object");
     }
 
-    private bool IsMathsStructure(
+    private bool IsAxiomatisedStructure(
         WikipediaPageContent page,
         string title,
         string shortDesc,
         string opening,
         List<string> categories)
     {
-        if (StructureTitleRegex().IsMatch(title) ||
+        if (CanonicalAxiomatisedStructureTitles.Contains(title) ||
+            StructureTitleRegex().IsMatch(title) ||
             StructureShortDescRegex().IsMatch(shortDesc) ||
             StructureLeadRegex().IsMatch(opening))
         {
@@ -139,7 +146,6 @@ public sealed partial class HeuristicPageClassifierAdapter : IPageClassifier
 
         if (categories.Any(c =>
                 c.Contains("Algebraic structures", StringComparison.OrdinalIgnoreCase) ||
-                c.Contains("Mathematical structures", StringComparison.OrdinalIgnoreCase) ||
                 c.Contains("Mathematical axioms", StringComparison.OrdinalIgnoreCase) ||
                 c.Contains("Formal theories", StringComparison.OrdinalIgnoreCase) ||
                 c.Contains("Axiomatic set theory", StringComparison.OrdinalIgnoreCase) ||
@@ -150,7 +156,6 @@ public sealed partial class HeuristicPageClassifierAdapter : IPageClassifier
             return true;
         }
 
-        // Entities defined via an explicit axiom list (e.g., Natural number via Peano axioms, Real number via field axioms)
         return _termExtractor.HasDefiningAxioms(page);
     }
 
@@ -247,7 +252,7 @@ public sealed partial class HeuristicPageClassifierAdapter : IPageClassifier
 
     private static bool IsMathsArea(string title, string shortDesc, string opening, List<string> categories)
     {
-        if (StructureTitleRegex().IsMatch(title))
+        if (CanonicalAxiomatisedStructureTitles.Contains(title) || StructureTitleRegex().IsMatch(title))
         {
             return false;
         }
@@ -349,9 +354,6 @@ public sealed partial class HeuristicPageClassifierAdapter : IPageClassifier
 
     [GeneratedRegex(@"\b(is an? (algebraic |mathematical )?structure\b|are (a set of )?axioms\b|is an axiom system\b|is a set .* equipped with .* satisfying .* axioms)\b", RegexOptions.IgnoreCase)]
     private static partial Regex StructureLeadRegex();
-
-    [GeneratedRegex(@"\b(is defined as|is the set\b|is a set\b|is an ordered pair|is a polynomial equation|is a number that can be expressed as|is called a .* if\b|consisting of all points|is a part of a straight line|is a locally ringed space|is a coordinate system that specifies|is formed by two|is a Euclidean space of dimension|is the number zero|is a graphical representation)\b", RegexOptions.IgnoreCase)]
-    private static partial Regex FormalLeadObjectRegex();
 
     [GeneratedRegex(@"\b(is a (major )?city|is a town|is a village|is a country|is a sovereign state|is a municipality|is a capital city|is a river|is a mountain|is a region in|is an ancient city|is a historical region)\b", RegexOptions.IgnoreCase)]
     private static partial Regex GeoLeadRegex();
