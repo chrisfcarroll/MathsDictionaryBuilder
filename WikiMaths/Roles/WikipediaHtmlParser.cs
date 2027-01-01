@@ -26,10 +26,18 @@ public static partial class WikipediaHtmlParser
         UnorderedList,
         OrderedList,
         DefinitionList,
-        Table
+        Table,
+        Blockquote,
+        MathBlock
     }
 
     public sealed record BlockElement(
+        BlockKind Kind,
+        IReadOnlyList<ExtractedText> Items);
+
+    public sealed record DocumentBlock(
+        int BlockId,
+        string SectionPath,
         BlockKind Kind,
         IReadOnlyList<ExtractedText> Items);
 
@@ -221,15 +229,75 @@ public static partial class WikipediaHtmlParser
                     }
                     break;
                 }
+                case "blockquote":
+                {
+                    var text = ConvertFragment(innerHtml);
+                    if (!string.IsNullOrWhiteSpace(text.PlainText))
+                    {
+                        paragraphs.Add(text);
+                        ordered.Add(new BlockElement(BlockKind.Blockquote, [text]));
+                    }
+                    break;
+                }
+                case "math":
+                {
+                    var fullMathHtml = cleaned[blockStart..(blockEnd + "</math>".Length)];
+                    if (MathMlRenderer.TryRender(fullMathHtml, out var rendered))
+                    {
+                        var md = rendered.IsBlock ? $"$${rendered.Latex}$$" : $"${rendered.Latex}$";
+                        var extracted = new ExtractedText(rendered.PlainText, md, [], false);
+                        ordered.Add(new BlockElement(BlockKind.MathBlock, [extracted]));
+                    }
+                    break;
+                }
             }
         }
 
         return new SectionBlocks(paragraphs, listItems, definitionItems, tableRows, ordered);
     }
 
+    public static IReadOnlyList<DocumentBlock> ParseDocumentBlocks(WikipediaPageContent page)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        var result = new List<DocumentBlock>();
+        var nextId = 0;
+
+        var leadHtml = ExtractLeadHtml(page.HtmlContent, page.Sections);
+        var leadBlocks = ParseBlocks(leadHtml);
+        foreach (var blk in leadBlocks.OrderedBlocks)
+        {
+            result.Add(new DocumentBlock(nextId++, "Lead", blk.Kind, blk.Items));
+        }
+
+        var pathStack = new List<(int Level, string Title)>();
+        for (var i = 0; i < page.Sections.Count; i++)
+        {
+            var sec = page.Sections[i];
+            var cleanLine = CleanPlainText(StripTags(sec.Line));
+            while (pathStack.Count > 0 && pathStack[^1].Level >= sec.TocLevel)
+            {
+                pathStack.RemoveAt(pathStack.Count - 1);
+            }
+
+            pathStack.Add((sec.TocLevel, cleanLine));
+            var sectionPath = string.Join(" > ", pathStack.Select(p => p.Title));
+
+            var secHtml = ExtractSectionHtml(page.HtmlContent, page.Sections, i, includeSubsections: false);
+            var blocks = ParseBlocks(secHtml);
+            foreach (var blk in blocks.OrderedBlocks)
+            {
+                result.Add(new DocumentBlock(nextId++, sectionPath, blk.Kind, blk.Items));
+            }
+        }
+
+        return result;
+    }
+
+    private readonly record struct ScriptPlaceholder(bool IsSup, string PlainInner, string MarkdownInner);
+
     /// <summary>
-    /// Converts an inline HTML fragment into both plain text and hyperlinked Markdown,
-    /// converting every article Wikipedia link into `[text](https://en.wikipedia.org/wiki/...)`.
+    /// Converts an inline HTML fragment into both plain text (readable ASCII/Unicode maths)
+    /// and hyperlinked Markdown (LaTeX maths + `[text](https://en.wikipedia.org/wiki/...)`).
     /// </summary>
     public static ExtractedText ConvertFragment(string fragmentHtml)
     {
@@ -238,8 +306,12 @@ public static partial class WikipediaHtmlParser
             return new ExtractedText(string.Empty, string.Empty, [], false);
         }
 
-        // Remove inline noise: <style>, <script>, <link>, <sup class="reference">, MathML <annotation> duplicates
         var cleaned = RemoveInlineNoise(fragmentHtml);
+        var mathEntries = new List<MathMlRenderer.RenderedMath>();
+        cleaned = ReplaceMathElementsWithPlaceholders(cleaned, mathEntries);
+
+        var scriptEntries = new List<ScriptPlaceholder>();
+        cleaned = ReplaceHtmlScriptsWithPlaceholders(cleaned, scriptEntries);
 
         var plainSb = new StringBuilder(cleaned.Length);
         var mdSb = new StringBuilder(cleaned.Length + 64);
@@ -294,8 +366,9 @@ public static partial class WikipediaHtmlParser
             pos = linkMatch.Index + linkMatch.Length;
         }
 
-        var plain = CleanPlainText(plainSb.ToString());
-        var md = CleanPlainText(mdSb.ToString());
+        // Expand math/script placeholders AFTER plain-text cleanup so regexes never touch LaTeX syntax
+        var plain = ExpandInlinePlaceholders(CleanPlainText(plainSb.ToString()), mathEntries, scriptEntries, asLatex: false);
+        var md = ExpandInlinePlaceholders(CleanPlainText(mdSb.ToString()), mathEntries, scriptEntries, asLatex: true);
 
         return new ExtractedText(plain, md, linkedTitles, hasWikiLinks);
     }
@@ -320,15 +393,14 @@ public static partial class WikipediaHtmlParser
 
         var decoded = WebUtility.HtmlDecode(text)
             .Replace('\u00A0', ' ')
-            .Replace("\u2060", string.Empty) // Word Joiner &#8288;
-            .Replace("\u200B", string.Empty) // Zero-width space
+            .Replace("\u2060", string.Empty)
+            .Replace("\u200B", string.Empty)
             .Replace("\uFEFF", string.Empty);
 
         decoded = MultiWhitespaceRegex().Replace(decoded, " ").Trim();
-        // Remove pronunciation parentheticals such as "(UK: /.../, US: /.../)" or "(/.../)"
         decoded = PronunciationParenRegex().Replace(decoded, string.Empty);
+        decoded = ResidualPronunciationParenRegex().Replace(decoded, string.Empty);
         decoded = MultiWhitespaceRegex().Replace(decoded, " ").Trim();
-        // Clean stray spaces before punctuation
         decoded = SpaceBeforePunctuationRegex().Replace(decoded, "$1");
         return decoded;
     }
@@ -380,7 +452,6 @@ public static partial class WikipediaHtmlParser
             return false;
         }
 
-        // Prefer the href target (stable page title) normalized to spaces, or titleAttr when valid
         targetTitle = MathsTerm.NormalizeKey(decoded);
         if (string.IsNullOrWhiteSpace(targetTitle) && !string.IsNullOrWhiteSpace(titleAttr))
         {
@@ -431,7 +502,7 @@ public static partial class WikipediaHtmlParser
         var result = html;
         result = StyleOrScriptRegex().Replace(result, string.Empty);
         result = FigureBlockRegex().Replace(result, string.Empty);
-        result = RemoveDivsByClass(result, ["shortdescription", "hatnote", "navbox", "sidebar", "infobox", "thumb", "toc", "reflist", "mbox-small", "ambox", "ombox", "portal"]);
+        result = RemoveElementsByClass(result, "div", ["shortdescription", "hatnote", "navbox", "sidebar", "infobox", "thumb", "toc", "reflist", "mbox-small", "ambox", "ombox", "portal", "noprint"]);
         return result;
     }
 
@@ -439,17 +510,17 @@ public static partial class WikipediaHtmlParser
     {
         var result = StyleOrScriptRegex().Replace(html, string.Empty);
         result = SelfClosingLinkRegex().Replace(result, string.Empty);
-        result = ReferenceSupRegex().Replace(result, string.Empty);
-        result = EditSectionSpanRegex().Replace(result, string.Empty);
-        // Remove <annotation> inside MathML so TeX source doesn't get concatenated with rendered MathML tokens
+        result = RemoveElementsByClass(result, "sup", ["reference", "noprint", "Inline-Template"]);
+        result = RemoveElementsByClass(result, "span", ["IPA", "noprint", "mw-editsection"]);
         result = MathAnnotationRegex().Replace(result, string.Empty);
-        result = RenderMathMlFractions(result);
         return result;
     }
 
-    private static string RenderMathMlFractions(string html)
+    private static string ReplaceMathElementsWithPlaceholders(
+        string html,
+        List<MathMlRenderer.RenderedMath> mathEntries)
     {
-        if (!html.Contains("<mfrac", StringComparison.OrdinalIgnoreCase))
+        if (!html.Contains("<math", StringComparison.OrdinalIgnoreCase))
         {
             return html;
         }
@@ -458,7 +529,7 @@ public static partial class WikipediaHtmlParser
         var pos = 0;
         while (pos < html.Length)
         {
-            var m = MfracOpenRegex().Match(html, pos);
+            var m = MathOpenTagRegex().Match(html, pos);
             if (!m.Success)
             {
                 sb.Append(html, pos, html.Length - pos);
@@ -466,75 +537,185 @@ public static partial class WikipediaHtmlParser
             }
 
             sb.Append(html, pos, m.Index - pos);
-            var innerStart = m.Index + m.Length;
-            var closeIdx = FindMatchingClosingTag(html, "mfrac", innerStart);
+            var closeIdx = FindMatchingClosingTag(html, "math", m.Index + m.Length);
             if (closeIdx < 0)
             {
                 sb.Append(html, m.Index, html.Length - m.Index);
                 break;
             }
 
-            var inner = html[innerStart..closeIdx];
-            var children = ExtractImmediateXmlChildren(inner);
-            if (children.Count >= 2)
+            var endAfterClose = closeIdx + "</math>".Length;
+            var mathHtml = html[m.Index..endAfterClose];
+            if (MathMlRenderer.TryRender(mathHtml, out var rendered))
             {
-                var num = CleanInlineSpacing(StripTags(RenderMathMlFractions(children[0])));
-                var den = CleanInlineSpacing(StripTags(RenderMathMlFractions(children[1])));
-                var numOut = num.Length > 1 && num.Contains(' ') ? $"({num})" : num;
-                var denOut = den.Length > 1 && den.Contains(' ') ? $"({den})" : den;
-                sb.Append(numOut).Append('/').Append(denOut);
+                var idx = mathEntries.Count;
+                mathEntries.Add(rendered);
+                sb.Append('\uE000').Append('M').Append(idx).Append('\uE001');
             }
             else
             {
-                sb.Append(inner);
+                sb.Append(StripTags(mathHtml));
             }
 
-            pos = closeIdx + "</mfrac>".Length;
+            pos = endAfterClose;
         }
 
         return sb.ToString();
     }
 
-    private static List<string> ExtractImmediateXmlChildren(string xml)
+    private static string ReplaceHtmlScriptsWithPlaceholders(
+        string html,
+        List<ScriptPlaceholder> scriptEntries)
     {
-        var children = new List<string>(2);
-        var pos = 0;
-        while (pos < xml.Length)
+        if (!html.Contains("<sup", StringComparison.OrdinalIgnoreCase) &&
+            !html.Contains("<sub", StringComparison.OrdinalIgnoreCase))
         {
-            var lt = xml.IndexOf('<', pos);
-            if (lt < 0 || lt + 1 >= xml.Length) break;
-            if (xml[lt + 1] == '/') { pos = lt + 2; continue; }
-
-            var tagEnd = lt + 1;
-            while (tagEnd < xml.Length && (char.IsLetterOrDigit(xml[tagEnd]) || xml[tagEnd] == ':')) tagEnd++;
-            var tagName = xml[(lt + 1)..tagEnd];
-            var gt = xml.IndexOf('>', tagEnd);
-            if (gt < 0 || string.IsNullOrEmpty(tagName)) break;
-
-            if (xml[gt - 1] == '/')
-            {
-                children.Add(xml[lt..(gt + 1)]);
-                pos = gt + 1;
-                continue;
-            }
-
-            var closeIdx = FindMatchingClosingTag(xml, tagName, gt + 1);
-            if (closeIdx < 0) break;
-            var endAfterClose = closeIdx + tagName.Length + 3;
-            children.Add(xml[lt..Math.Min(endAfterClose, xml.Length)]);
-            pos = endAfterClose;
+            return html;
         }
 
-        return children;
-    }
-
-    private static string RemoveDivsByClass(string html, string[] excludedClasses)
-    {
         var sb = new StringBuilder(html.Length);
         var pos = 0;
         while (pos < html.Length)
         {
-            var m = DivOpenTagRegex().Match(html, pos);
+            var m = HtmlScriptOpenTagRegex().Match(html, pos);
+            if (!m.Success)
+            {
+                sb.Append(html, pos, html.Length - pos);
+                break;
+            }
+
+            sb.Append(html, pos, m.Index - pos);
+            var tag = m.Groups[1].Value.ToLowerInvariant();
+            var innerStart = m.Index + m.Length;
+            var closeIdx = FindMatchingClosingTag(html, tag, innerStart);
+            if (closeIdx < 0)
+            {
+                sb.Append(html, m.Index, html.Length - m.Index);
+                break;
+            }
+
+            var innerHtml = html[innerStart..closeIdx];
+            var innerText = CleanInlineSpacing(StripTags(innerHtml));
+            if (!string.IsNullOrWhiteSpace(innerText))
+            {
+                var idx = scriptEntries.Count;
+                scriptEntries.Add(new ScriptPlaceholder(tag == "sup", innerText, innerText));
+                sb.Append('\uE000').Append('S').Append(idx).Append('\uE001');
+            }
+
+            pos = closeIdx + tag.Length + 3;
+        }
+
+        return sb.ToString();
+    }
+
+    private static string ExpandInlinePlaceholders(
+        string text,
+        List<MathMlRenderer.RenderedMath> mathEntries,
+        List<ScriptPlaceholder> scriptEntries,
+        bool asLatex)
+    {
+        if (mathEntries.Count == 0 && scriptEntries.Count == 0)
+        {
+            return text;
+        }
+
+        var sb = new StringBuilder(text.Length + mathEntries.Count * 16);
+        var pos = 0;
+        while (pos < text.Length)
+        {
+            var start = text.IndexOf('\uE000', pos);
+            if (start < 0)
+            {
+                sb.Append(text, pos, text.Length - pos);
+                break;
+            }
+
+            if (start > pos)
+            {
+                sb.Append(text, pos, start - pos);
+            }
+
+            var end = text.IndexOf('\uE001', start + 1);
+            if (end < 0 || end - start < 3)
+            {
+                sb.Append(text, start, text.Length - start);
+                break;
+            }
+
+            var kind = text[start + 1];
+            var idxSpan = text.AsSpan(start + 2, end - start - 2);
+            if (int.TryParse(idxSpan, out var idx))
+            {
+                if (kind == 'M' && idx >= 0 && idx < mathEntries.Count)
+                {
+                    var entry = mathEntries[idx];
+                    var rendered = asLatex ? $"${entry.Latex}$" : entry.PlainText;
+
+                    if (sb.Length > 0 && NeedsLeadingMathSpace(sb[^1]))
+                    {
+                        sb.Append(' ');
+                    }
+
+                    sb.Append(rendered);
+
+                    var nextIdx = end + 1;
+                    if (nextIdx < text.Length && NeedsTrailingMathSpace(text[nextIdx]))
+                    {
+                        sb.Append(' ');
+                    }
+                }
+                else if (kind == 'S' && idx >= 0 && idx < scriptEntries.Count)
+                {
+                    var script = scriptEntries[idx];
+                    if (asLatex)
+                    {
+                        var tag = script.IsSup ? "sup" : "sub";
+                        sb.Append('<').Append(tag).Append('>').Append(script.MarkdownInner).Append("</").Append(tag).Append('>');
+                    }
+                    else
+                    {
+                        var marker = script.IsSup ? '^' : '_';
+                        var inner = script.PlainInner.Length > 1 && script.PlainInner.Any(c => !char.IsLetterOrDigit(c))
+                            ? $"({script.PlainInner})"
+                            : script.PlainInner;
+                        sb.Append(marker).Append(inner);
+                    }
+                }
+            }
+
+            pos = end + 1;
+        }
+
+        return sb.ToString();
+    }
+
+    private static bool NeedsLeadingMathSpace(char prev) =>
+        char.IsLetterOrDigit(prev) || prev is ')' or ']' or '}' or ',' or ';' or ':';
+
+    private static bool NeedsTrailingMathSpace(char next) =>
+        char.IsLetterOrDigit(next) || next is '(' or '[';
+
+    private static string RemoveElementsByClass(string html, string tagName, string[] excludedClasses)
+    {
+        if (!html.Contains("<" + tagName, StringComparison.OrdinalIgnoreCase))
+        {
+            return html;
+        }
+
+        var openRegex = tagName switch
+        {
+            "div" => DivOpenTagRegex(),
+            "sup" => SupOpenTagRegex(),
+            "span" => SpanOpenTagRegex(),
+            _ => DivOpenTagRegex()
+        };
+
+        var sb = new StringBuilder(html.Length);
+        var pos = 0;
+        while (pos < html.Length)
+        {
+            var m = openRegex.Match(html, pos);
             if (!m.Success)
             {
                 sb.Append(html, pos, html.Length - pos);
@@ -561,8 +742,8 @@ public static partial class WikipediaHtmlParser
             }
 
             sb.Append(html, pos, m.Index - pos);
-            var closeIdx = FindMatchingClosingTag(html, "div", m.Index + m.Length);
-            pos = closeIdx >= 0 ? closeIdx + "</div>".Length : html.Length;
+            var closeIdx = FindMatchingClosingTag(html, tagName, m.Index + m.Length);
+            pos = closeIdx >= 0 ? closeIdx + tagName.Length + 3 : html.Length;
         }
 
         return sb.ToString();
@@ -923,11 +1104,23 @@ public static partial class WikipediaHtmlParser
     [GeneratedRegex(@"</h[1-6]>", RegexOptions.IgnoreCase)]
     private static partial Regex ClosingHeadingTagRegex();
 
-    [GeneratedRegex(@"<(p|ul|ol|dl|table)\b([^>]*)>", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"<(p|ul|ol|dl|table|blockquote|math)\b([^>]*)>", RegexOptions.IgnoreCase)]
     private static partial Regex TopLevelBlockStartRegex();
 
     [GeneratedRegex(@"<div\b([^>]*)>", RegexOptions.IgnoreCase)]
     private static partial Regex DivOpenTagRegex();
+
+    [GeneratedRegex(@"<sup\b([^>]*)>", RegexOptions.IgnoreCase)]
+    private static partial Regex SupOpenTagRegex();
+
+    [GeneratedRegex(@"<span\b([^>]*)>", RegexOptions.IgnoreCase)]
+    private static partial Regex SpanOpenTagRegex();
+
+    [GeneratedRegex(@"<math\b[^>]*>", RegexOptions.IgnoreCase)]
+    private static partial Regex MathOpenTagRegex();
+
+    [GeneratedRegex(@"<(sup|sub)\b[^>]*>", RegexOptions.IgnoreCase)]
+    private static partial Regex HtmlScriptOpenTagRegex();
 
     [GeneratedRegex(@"<li\b[^>]*>", RegexOptions.IgnoreCase)]
     private static partial Regex LiOpenTagRegex();
@@ -956,20 +1149,14 @@ public static partial class WikipediaHtmlParser
     [GeneratedRegex(@"<link\b[^>]*/?>", RegexOptions.IgnoreCase)]
     private static partial Regex SelfClosingLinkRegex();
 
-    [GeneratedRegex(@"<sup\b[^>]*\bclass=""[^""]*\breference\b[^""]*""[^>]*>.*?</sup>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
-    private static partial Regex ReferenceSupRegex();
-
-    [GeneratedRegex(@"<span\b[^>]*\bclass=""[^""]*\bmw-editsection\b[^""]*""[^>]*>.*?</span>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
-    private static partial Regex EditSectionSpanRegex();
-
     [GeneratedRegex(@"<annotation\b[^>]*>.*?</annotation>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
     private static partial Regex MathAnnotationRegex();
 
-    [GeneratedRegex(@"<mfrac\b[^>]*>", RegexOptions.IgnoreCase)]
-    private static partial Regex MfracOpenRegex();
-
-    [GeneratedRegex(@"\s*\((?:(?:UK|US|listen|pronunciation|English)?[:\s]*\/[^/\)]{2,60}\/[,\s;]*)+\)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\s*\((?:(?:UK|US|listen|pronunciation|English|Italian|French|German|Greek|Latin)?[:\s]*(?:\/[^/\)]{2,60}\/|\[[^\]\)]{2,60}\])[,\s;]*)+\)", RegexOptions.IgnoreCase)]
     private static partial Regex PronunciationParenRegex();
+
+    [GeneratedRegex(@"\s*\(\s*(?:(?:UK|US|English|Italian|French|German|Greek|Latin|Ancient Greek|pronunciation|listen)\s*:?\s*|[,;\s]+)*\)", RegexOptions.IgnoreCase)]
+    private static partial Regex ResidualPronunciationParenRegex();
 
     [GeneratedRegex(@"<[^>]+>", RegexOptions.Singleline)]
     private static partial Regex HtmlTagRegex();

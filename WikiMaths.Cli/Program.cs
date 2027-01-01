@@ -1,6 +1,7 @@
 using System.Text;
 using Serilog;
 using WikiMaths.ExternalRequiredAdapters.Classification;
+using WikiMaths.ExternalRequiredAdapters.Extraction;
 using WikiMaths.ExternalRequiredAdapters.Logging;
 using WikiMaths.ExternalRequiredAdapters.Sqlite;
 using WikiMaths.ExternalRequiredAdapters.Wikipedia;
@@ -86,6 +87,7 @@ public static class Program
 
         var baseClassifier = new MathsTermClassifier();
         var pageClassifier = PageClassifierFactory.Create(config.Classifier, baseClassifier, workingDirectory, logger);
+        var contentExtractor = PageContentExtractorFactory.Create(config.Extractor, logger);
 
         IProgressObserver observer = cli.UseStdout
             ? new StdoutProgressObserver(Console.Out)
@@ -104,7 +106,8 @@ public static class Program
             areaExtractor,
             termExtractor,
             entityExtractor,
-            logger);
+            logger,
+            contentExtractor);
 
         using var cts = new CancellationTokenSource();
         ConsoleCancelEventHandler cancelHandler = (_, e) =>
@@ -148,6 +151,11 @@ public static class Program
             {
                 disposableClassifier.Dispose();
             }
+
+            if (contentExtractor is IDisposable disposableExtractor)
+            {
+                disposableExtractor.Dispose();
+            }
         }
     }
 
@@ -156,8 +164,19 @@ public static class Program
         if (!string.IsNullOrWhiteSpace(cli.LogLevel)) config.Logging.DefaultLevel = cli.LogLevel;
         if (!string.IsNullOrWhiteSpace(cli.LogPath)) config.Logging.LogFilePath = cli.LogPath;
         if (!string.IsNullOrWhiteSpace(cli.ClassifierProvider)) config.Classifier.Provider = cli.ClassifierProvider;
-        if (!string.IsNullOrWhiteSpace(cli.LocalLlmEndpoint)) config.Classifier.LocalLlmEndpoint = cli.LocalLlmEndpoint;
-        if (!string.IsNullOrWhiteSpace(cli.LocalLlmModel)) config.Classifier.LocalLlmModel = cli.LocalLlmModel;
+        if (!string.IsNullOrWhiteSpace(cli.ExtractorProvider)) config.Extractor.Provider = cli.ExtractorProvider;
+        if (!string.IsNullOrWhiteSpace(cli.LocalLlmEndpoint))
+        {
+            config.Classifier.LocalLlmEndpoint = cli.LocalLlmEndpoint;
+            config.Extractor.LocalLlmEndpoint = cli.LocalLlmEndpoint;
+        }
+
+        if (!string.IsNullOrWhiteSpace(cli.LocalLlmModel))
+        {
+            config.Classifier.LocalLlmModel = cli.LocalLlmModel;
+            config.Extractor.LocalLlmModel = cli.LocalLlmModel;
+        }
+
         if (!string.IsNullOrWhiteSpace(cli.OnnxModelPath)) config.Classifier.OnnxModelPath = cli.OnnxModelPath;
         if (cli.RecurseIntoOtherTopics.HasValue) config.Crawl.RecurseIntoOtherTopics = cli.RecurseIntoOtherTopics.Value;
     }

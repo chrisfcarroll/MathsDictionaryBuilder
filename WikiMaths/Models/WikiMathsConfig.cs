@@ -5,6 +5,7 @@ public sealed class WikiMathsConfig
     public WikipediaConfig Wikipedia { get; set; } = new();
     public StorageConfig Storage { get; set; } = new();
     public ClassifierConfig Classifier { get; set; } = new();
+    public ExtractorConfig Extractor { get; set; } = new();
     public CrawlConfig Crawl { get; set; } = new();
     public List<SeedConfig> Seeds { get; set; } =
     [
@@ -16,6 +17,18 @@ public sealed class WikiMathsConfig
         }
     ];
     public LoggingConfig Logging { get; set; } = new();
+}
+
+public sealed class ExtractorConfig
+{
+    /// <summary>One of: "Deterministic", "LocalLlm".</summary>
+    public string Provider { get; set; } = "Deterministic";
+    public bool FallbackToDeterministicOnFailure { get; set; } = true;
+    public string LocalLlmEndpoint { get; set; } = "http://localhost:11434/v1/chat/completions";
+    public string LocalLlmModel { get; set; } = "qwen2.5:7b";
+    public int LocalLlmTimeoutSeconds { get; set; } = 45;
+    public int MaxBlocksPerPage { get; set; } = 40;
+    public int MaxCharsPerBlockPreview { get; set; } = 320;
 }
 
 public sealed class ClassifierConfig

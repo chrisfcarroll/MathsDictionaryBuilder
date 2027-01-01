@@ -91,6 +91,7 @@ public sealed class CliAndConfigTests
             "--max-terms", "25",
             "--max-depth", "3",
             "--rate-limit-ms", "500",
+            "--extractor", "LocalLlm",
             "--log-level", "Error",
             "--stdout",
             "--reset-bookmark"
@@ -107,6 +108,7 @@ public sealed class CliAndConfigTests
         Assert.Equal(25, args.MaxTerms);
         Assert.Equal(3, args.MaxDepth);
         Assert.Equal(500, args.RateLimitMs);
+        Assert.Equal("LocalLlm", args.ExtractorProvider);
         Assert.Equal("Error", args.LogLevel);
         Assert.True(args.UseStdout);
         Assert.True(args.ResetBookmark);

@@ -254,4 +254,100 @@ public sealed class MathsTermExtractorTests
         Assert.Equal(2, term.Axioms.Count);
         Assert.Empty(term.MarkdownAxioms);
     }
+
+    [Fact]
+    public void MathMlRenderer_AllMathElementsAcrossRealFixtures_RenderToPlainAndLatexWithoutErrors()
+    {
+        var fixturesDir = Path.Combine(AppContext.BaseDirectory, "Fixtures");
+        var total = 0;
+
+        foreach (var file in Directory.GetFiles(fixturesDir, "*.json"))
+        {
+            var json = File.ReadAllText(file);
+            var page = WikiMaths.ExternalRequiredAdapters.Wikipedia.WikipediaApiAdapter.ParseMediaWikiJson(
+                json,
+                Path.GetFileNameWithoutExtension(file).Replace('_', ' '));
+            Assert.NotNull(page);
+
+            foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(
+                         page!.HtmlContent,
+                         @"<math\b[^>]*>.*?</math>",
+                         System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+            {
+                total++;
+                Assert.True(MathMlRenderer.TryRender(match.Value, out var rendered), $"Failed rendering MathML in {Path.GetFileName(file)}");
+                Assert.False(string.IsNullOrWhiteSpace(rendered.PlainText));
+                Assert.False(string.IsNullOrWhiteSpace(rendered.Latex));
+            }
+        }
+
+        Assert.True(total >= 3000, $"Expected >=3000 MathML elements across fixtures, found {total}");
+    }
+
+    [Fact]
+    public void ConvertFragment_RendersLatexInMarkdownAndAsciiUnicodeInPlainTextAndStripsInlineTemplates()
+    {
+        var html = """
+            <p>A fraction <math><mfrac><mi>p</mi><mi>q</mi></mfrac></math>, exponent <math><msup><mi>a</mi><mi>n</mi></msup></math>, area 10 km<sup>2</sup><sup class="noprint Inline-Template">[citation needed]</sup>.</p>
+            """;
+
+        var extracted = WikipediaHtmlParser.ConvertFragment(html);
+
+        Assert.Contains("p/q", extracted.PlainText);
+        Assert.Contains("a^n", extracted.PlainText);
+        Assert.Contains("10 km^2", extracted.PlainText);
+        Assert.DoesNotContain("$", extracted.PlainText);
+        Assert.DoesNotContain("citation needed", extracted.PlainText);
+
+        Assert.Contains(@"$\frac{p}{q}$", extracted.MarkdownText);
+        Assert.Contains("$a^n$", extracted.MarkdownText);
+        Assert.Contains("10 km<sup>2</sup>", extracted.MarkdownText);
+        Assert.DoesNotContain("citation needed", extracted.MarkdownText);
+    }
+
+    [Fact]
+    public void Extract_FermatAssociativeEquivalenceMetricPeanoRealRingSetNatural_FixturesProduceCleanMarkup()
+    {
+        var flt = _extractor.Extract(_fixtures.GetRequiredFixture("Fermat's Last Theorem"), kind: TermKind.Theorem);
+        Assert.Contains("a^n + b^n = c^n", flt.FormalDefinition);
+        Assert.Contains("$a^n + b^n = c^n$", flt.MarkdownFormalDefinition);
+
+        var assoc = _extractor.Extract(_fixtures.GetRequiredFixture("Associative property"), kind: TermKind.Property);
+        Assert.Contains("(x ∗ y) ∗ z = x ∗ (y ∗ z)", assoc.FormalDefinition);
+        Assert.Contains(@"\ast", assoc.MarkdownFormalDefinition);
+
+        var equiv = _extractor.Extract(_fixtures.GetRequiredFixture("Equivalence relation"), kind: TermKind.Relationship);
+        Assert.Contains("a ∼ a", equiv.FormalDefinition);
+        Assert.Contains(@"\sim", equiv.MarkdownFormalDefinition);
+
+        var metric = _extractor.Extract(_fixtures.GetRequiredFixture("Metric space"), kind: TermKind.AxiomatisedStructure);
+        Assert.Contains("function d: M × M → ℝ satisfying", metric.FormalDefinition);
+        Assert.Contains(@"\mathbb{R}", metric.MarkdownFormalDefinition);
+        Assert.DoesNotContain("Ifx", string.Join(" ", metric.Axioms));
+        Assert.DoesNotContain("surface of the Earth", metric.InformalDefinition);
+        Assert.Empty(metric.Operations);
+
+        var peano = _extractor.Extract(_fixtures.GetRequiredFixture("Peano axioms"), kind: TermKind.AxiomatisedStructure);
+        Assert.DoesNotContain("piˈɑːnoʊ", peano.InformalDefinition);
+        Assert.DoesNotContain("[peˈaːno]", peano.InformalDefinition);
+
+        var real = _extractor.Extract(_fixtures.GetRequiredFixture("Real number"), kind: TermKind.AxiomatisedStructure);
+        Assert.Contains("The set ℝ is a field", real.FormalDefinition);
+        Assert.Contains(@"\mathbb{R}", real.MarkdownFormalDefinition);
+        Assert.Empty(real.Operations);
+
+        var ring = _extractor.Extract(_fixtures.GetRequiredFixture("Ring (mathematics)"), kind: TermKind.AxiomatisedStructure);
+        Assert.DoesNotContain(ring.Operations, op => ring.Axioms.Contains(op));
+
+        var field = _extractor.Extract(_fixtures.GetRequiredFixture("Field (mathematics)"), kind: TermKind.AxiomatisedStructure);
+        Assert.DoesNotContain(field.Operations, op => op.Contains("group under addition", StringComparison.OrdinalIgnoreCase));
+
+        var set = _extractor.Extract(_fixtures.GetRequiredFixture("Set (mathematics)"), kind: TermKind.AxiomatisedStructure);
+        Assert.Contains(set.Operations, op => op.StartsWith("Intersection:", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(set.Operations, op => op.StartsWith("Union:", StringComparison.OrdinalIgnoreCase));
+
+        var natural = _extractor.Extract(_fixtures.GetRequiredFixture("Natural number"), kind: TermKind.AxiomatisedStructure);
+        Assert.DoesNotContain("Formal definitions take", natural.FormalDefinition);
+        Assert.Empty(natural.Operations);
+    }
 }

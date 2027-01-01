@@ -28,9 +28,9 @@ A .NET 10 (NativeAOT-compatible) hexagonal application that incrementally builds
 
 ## Structure (`WikiMaths.slnx`)
 
-- **`WikiMaths/`** — Domain models (`Models/`), ports (`Ports/Primary/`, `Ports/Secondary/`), responsible roles (`Roles/`), and secondary adapters under `ExternalRequiredAdapters/` (`Classification/`, `Wikipedia/`, `Sqlite/`, `Logging/`).
+- **`WikiMaths/`** — Domain models (`Models/`), ports (`Ports/Primary/`, `Ports/Secondary/`), responsible roles (`Roles/`, including `MathMlRenderer` emitting LaTeX in Markdown and readable ASCII/Unicode in plain text), and secondary adapters under `ExternalRequiredAdapters/` (`Classification/`, `Extraction/`, `Wikipedia/`, `Sqlite/`, `Logging/`).
 - **`WikiMaths.Cli/`** — Primary CLI adapter: zero-reflection argument parsing, strict config validation rejecting plaintext passwords, masked password input, max-5-line modern ANSI console display (or `--stdout`), and `Ctrl-C` bookmark persistence leaving the final console output visible with a blank line underneath.
-- **`WikiMaths.Tests/`** — Primary test adapter with matching test adapters (`TestAdapters/`), 21 real scraped Wikipedia page fixtures (`Fixtures/`), unit tests, and budgeted live integration tests (`<= 20` Wikipedia API calls total).
+- **`WikiMaths.Tests/`** — Primary test adapter with matching test adapters (`TestAdapters/`), 23 real scraped Wikipedia page fixtures (`Fixtures/`), unit tests, and budgeted live integration tests (`<= 20` Wikipedia API calls total).
 
 ## Usage
 
@@ -38,7 +38,7 @@ A .NET 10 (NativeAOT-compatible) hexagonal application that incrementally builds
 dotnet build WikiMaths.slnx
 dotnet test WikiMaths.slnx
 
-dotnet run --project WikiMaths.Cli -- --max-terms 25
-dotnet run --project WikiMaths.Cli -- --classifier LocalLlm --llm-endpoint http://localhost:11434/v1/chat/completions --llm-model qwen2.5:7b
+dotnet run --project WikiMaths.Cli -- --max-terms 50
+dotnet run --project WikiMaths.Cli -- --classifier LocalLlm --extractor LocalLlm --llm-endpoint http://localhost:11434/v1/chat/completions --llm-model qwen2.5:7b
 dotnet run --project WikiMaths.Cli -- --classifier OnnxGliClass --onnx-model models/gliclass-modern-base-v2.0-init/model-int8-quantized.onnx
 ```

@@ -15,6 +15,7 @@ public sealed class CliArguments
     public int MaxDepth { get; init; } = 6;
     public int? RateLimitMs { get; init; }
     public string? ClassifierProvider { get; init; }
+    public string? ExtractorProvider { get; init; }
     public string? LocalLlmEndpoint { get; init; }
     public string? LocalLlmModel { get; init; }
     public string? OnnxModelPath { get; init; }
@@ -38,6 +39,7 @@ public sealed class CliArguments
         var maxDepth = 6;
         int? rateLimitMs = null;
         string? classifierProvider = null;
+        string? extractorProvider = null;
         string? llmEndpoint = null;
         string? llmModel = null;
         string? onnxModelPath = null;
@@ -130,6 +132,9 @@ public sealed class CliArguments
                 case "--classifier":
                     classifierProvider = RequireValue(arg, i++);
                     break;
+                case "--extractor":
+                    extractorProvider = RequireValue(arg, i++);
+                    break;
                 case "--llm-endpoint":
                     llmEndpoint = RequireValue(arg, i++);
                     break;
@@ -175,6 +180,7 @@ public sealed class CliArguments
             MaxDepth = maxDepth,
             RateLimitMs = rateLimitMs,
             ClassifierProvider = classifierProvider,
+            ExtractorProvider = extractorProvider,
             LocalLlmEndpoint = llmEndpoint,
             LocalLlmModel = llmModel,
             OnnxModelPath = onnxModelPath,
@@ -206,6 +212,7 @@ public sealed class CliArguments
               --max-depth <n>            Maximum recursive traversal depth (default: 6)
               --rate-limit-ms <ms>       Minimum milliseconds between Wikipedia API calls (default: 1000)
               --classifier <provider>    Page classifier: Heuristic | OnnxGliClass | LocalLlm
+              --extractor <provider>     Content extractor: Deterministic | LocalLlm
               --onnx-model <path>        Path to GLiClass ONNX model file
               --llm-endpoint <url>       Local OpenAI-compatible endpoint (Ollama / llama-server)
               --llm-model <name>         Local LLM model name (e.g. qwen2.5:7b)

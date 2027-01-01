@@ -174,6 +174,27 @@ public sealed class LlmClassificationResult
     public string? Reason { get; set; }
 }
 
+public sealed class LlmBlockSelectionResult
+{
+    [JsonPropertyName("informal_block_ids")]
+    public List<int>? InformalBlockIds { get; set; }
+
+    [JsonPropertyName("formal_block_ids")]
+    public List<int>? FormalBlockIds { get; set; }
+
+    [JsonPropertyName("axiom_block_ids")]
+    public List<int>? AxiomBlockIds { get; set; }
+
+    [JsonPropertyName("operation_block_ids")]
+    public List<int>? OperationBlockIds { get; set; }
+}
+
+public sealed class LlmLinkFilterResult
+{
+    [JsonPropertyName("related_maths_titles")]
+    public List<string>? RelatedMathsTitles { get; set; }
+}
+
 public sealed class CrawlBookmarkDto
 {
     public string RunId { get; set; } = string.Empty;
@@ -257,6 +278,8 @@ public sealed class TermWorkItemDto
 [JsonSerializable(typeof(ChatCompletionRequest))]
 [JsonSerializable(typeof(ChatCompletionResponse))]
 [JsonSerializable(typeof(LlmClassificationResult))]
+[JsonSerializable(typeof(LlmBlockSelectionResult))]
+[JsonSerializable(typeof(LlmLinkFilterResult))]
 [JsonSerializable(typeof(CrawlBookmarkDto))]
 [JsonSerializable(typeof(List<string>))]
 [JsonSerializable(typeof(WikiMathsConfig))]

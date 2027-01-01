@@ -18,6 +18,7 @@ public sealed class DictionaryBuilderRole : IDictionaryBuilder
     private readonly MathsAreaExtractor _areaExtractor;
     private readonly MathsTermExtractor _termExtractor;
     private readonly DomainEntityExtractor _entityExtractor;
+    private readonly IPageContentExtractor? _contentExtractor;
     private readonly ILogger _logger;
     private readonly ILogger _lifecycleLogger;
 
@@ -30,7 +31,8 @@ public sealed class DictionaryBuilderRole : IDictionaryBuilder
         MathsAreaExtractor areaExtractor,
         MathsTermExtractor termExtractor,
         DomainEntityExtractor entityExtractor,
-        ILogger logger)
+        ILogger logger,
+        IPageContentExtractor? contentExtractor = null)
     {
         _wikipedia = wikipedia;
         _store = store;
@@ -40,6 +42,7 @@ public sealed class DictionaryBuilderRole : IDictionaryBuilder
         _areaExtractor = areaExtractor;
         _termExtractor = termExtractor;
         _entityExtractor = entityExtractor;
+        _contentExtractor = contentExtractor;
         _logger = logger;
         _lifecycleLogger = logger.ForContext("SourceContext", LifecycleSourceContext);
     }
@@ -319,12 +322,39 @@ public sealed class DictionaryBuilderRole : IDictionaryBuilder
                             ? new[] { workItem.SourceArea }
                             : Array.Empty<string>();
 
-                        var term = _termExtractor.Extract(
-                            page,
-                            areas,
-                            kind: classification.ToTermKind(),
-                            classificationConfidence: classification.Confidence,
-                            classificationSource: classification.ClassifierName);
+                        var termKind = classification.ToTermKind();
+                        MathsTerm term;
+                        if (_contentExtractor is not null)
+                        {
+                            var docBlocks = WikipediaHtmlParser.ParseDocumentBlocks(page);
+                            var selection = await _contentExtractor
+                                .SelectTermBlocksAsync(page, termKind, docBlocks, cancellationToken)
+                                .ConfigureAwait(false);
+                            term = selection is { HasAnySelection: true }
+                                ? _termExtractor.ExtractFromSelection(
+                                    page,
+                                    docBlocks,
+                                    selection,
+                                    areas,
+                                    kind: termKind,
+                                    classificationConfidence: classification.Confidence,
+                                    classificationSource: classification.ClassifierName)
+                                : _termExtractor.Extract(
+                                    page,
+                                    areas,
+                                    kind: termKind,
+                                    classificationConfidence: classification.Confidence,
+                                    classificationSource: classification.ClassifierName);
+                        }
+                        else
+                        {
+                            term = _termExtractor.Extract(
+                                page,
+                                areas,
+                                kind: termKind,
+                                classificationConfidence: classification.Confidence,
+                                classificationSource: classification.ClassifierName);
+                        }
 
                         ValidateExtractedTerm(bookmark, term, page.Sections.Count);
 
@@ -387,6 +417,17 @@ public sealed class DictionaryBuilderRole : IDictionaryBuilder
                                 !await _store.IsIrrelevantAsync(relatedTitle, cancellationToken).ConfigureAwait(false))
                             {
                                 filteredRelated.Add(relatedTitle);
+                            }
+                        }
+
+                        if (_contentExtractor is not null && filteredRelated.Count > 0)
+                        {
+                            var semanticRelated = await _contentExtractor
+                                .FilterPersonDomainLinksAsync(page, filteredRelated, cancellationToken)
+                                .ConfigureAwait(false);
+                            if (semanticRelated is not null)
+                            {
+                                filteredRelated = [.. semanticRelated];
                             }
                         }
 

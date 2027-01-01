@@ -26,6 +26,15 @@
     "localLlmModel": "qwen2.5:7b",
     "localLlmTimeoutSeconds": 30
   },
+  "extractor": {
+    "provider": "Deterministic",
+    "fallbackToDeterministicOnFailure": true,
+    "localLlmEndpoint": "http://localhost:11434/v1/chat/completions",
+    "localLlmModel": "qwen2.5:7b",
+    "localLlmTimeoutSeconds": 45,
+    "maxBlocksPerPage": 40,
+    "maxCharsPerBlockPreview": 320
+  },
   "crawl": {
     "recurseIntoOtherTopics": false,
     "recurseIntoPeople": false,
