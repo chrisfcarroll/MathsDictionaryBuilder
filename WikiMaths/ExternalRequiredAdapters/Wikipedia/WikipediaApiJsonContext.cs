@@ -204,6 +204,7 @@ public sealed class CrawlBookmarkDto
     public List<string> CompletedAreas { get; set; } = [];
     public List<string> CompletedAreaPages { get; set; } = [];
     public List<string> CompletedTerms { get; set; } = [];
+    public List<string> CompletedAliases { get; set; } = [];
     public List<string> CompletedPeople { get; set; } = [];
     public List<string> CompletedPublications { get; set; } = [];
     public List<string> CompletedOtherTopics { get; set; } = [];
@@ -225,6 +226,7 @@ public sealed class CrawlBookmarkDto
         CompletedAreas = [.. b.CompletedAreas],
         CompletedAreaPages = [.. b.CompletedAreaPages],
         CompletedTerms = [.. b.CompletedTerms],
+        CompletedAliases = [.. b.CompletedAliases],
         CompletedPeople = [.. b.CompletedPeople],
         CompletedPublications = [.. b.CompletedPublications],
         CompletedOtherTopics = [.. b.CompletedOtherTopics],
@@ -247,6 +249,7 @@ public sealed class CrawlBookmarkDto
         CompletedAreas = new HashSet<string>(CompletedAreas, StringComparer.OrdinalIgnoreCase),
         CompletedAreaPages = new HashSet<string>(CompletedAreaPages, StringComparer.OrdinalIgnoreCase),
         CompletedTerms = new HashSet<string>(CompletedTerms, StringComparer.OrdinalIgnoreCase),
+        CompletedAliases = new HashSet<string>(CompletedAliases, StringComparer.OrdinalIgnoreCase),
         CompletedPeople = new HashSet<string>(CompletedPeople, StringComparer.OrdinalIgnoreCase),
         CompletedPublications = new HashSet<string>(CompletedPublications, StringComparer.OrdinalIgnoreCase),
         CompletedOtherTopics = new HashSet<string>(CompletedOtherTopics, StringComparer.OrdinalIgnoreCase),

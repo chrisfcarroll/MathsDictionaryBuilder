@@ -111,6 +111,124 @@ public sealed class PageClassificationTests
         Assert.DoesNotContain("Copley Medal", person.RelatedDomainTitles);
     }
 
+    [Theory]
+    [InlineData("Al-Jabr", "<div class=\"shortdescription\">Arabic mathematical treatise on algebra</div><p><i>Al-Kitab al-Mukhtasar fi Hisab al-Jabr wal-Muqabalah</i> is an Arabic mathematical treatise on algebra written by Muhammad ibn Musa al-Khwarizmi.</p>", "History_of_algebra|Mathematics_books", PageKind.Publication)]
+    [InlineData("Formula", "<div class=\"shortdescription\">Mathematical expression in symbols</div><p>In science, a formula is a concise way of expressing information symbolically, as in a mathematical formula.</p>", "Mathematical_notation", PageKind.InformalMathsObject)]
+    [InlineData("Parallel postulate", "<div class=\"shortdescription\">Fifth postulate in Euclidean geometry</div><p>In geometry, the parallel postulate is the fifth postulate in Euclid's Elements.</p>", "Euclidean_geometry|History_of_geometry", PageKind.AxiomatisedStructure)]
+    [InlineData("Convex optimization", "<div class=\"shortdescription\">Subfield of mathematical optimization</div><p>Convex optimization is a subfield of mathematical optimization that studies the problem of minimizing convex functions over convex sets.</p>", "Convex_optimization|Mathematical_optimization", PageKind.Area)]
+    [InlineData("Scheme (mathematics)", "<div class=\"shortdescription\">Mathematical structure in algebraic geometry</div><p>In algebraic geometry, a scheme is a mathematical structure that enlarges the notion of algebraic variety in several ways. Formally, a scheme is a locally ringed space that admits a covering by open sets isomorphic to affine schemes.</p>", "Scheme_theory|Algebraic_geometry", PageKind.DefinedMathsObject)]
+    [InlineData("Differentiable function", "<div class=\"shortdescription\">Function whose derivative exists</div><p>In calculus, a differentiable function of one real variable is a function whose derivative exists at each point in its domain.</p>", "Differential_calculus|Types_of_functions", PageKind.DefinedMathsObject)]
+    [InlineData("Linear equation", "<div class=\"shortdescription\">Algebraic equation of degree one</div><p>In mathematics, a linear equation is an equation that may be put in the form a_1 x_1 + ... + b = 0.</p>", "Linear_algebra|Equations", PageKind.DefinedMathsObject)]
+    [InlineData("Algebraic equation", "<div class=\"shortdescription\">Equation setting a polynomial equal to zero</div><p>In mathematics, an algebraic equation is an equation of the form P = 0, where P is a polynomial.</p>", "Equations|Algebra", PageKind.DefinedMathsObject)]
+    public async Task HeuristicClassifier_AuditFixes_ClassifyAllSixEdgeCasesCorrectly(
+        string title,
+        string html,
+        string categoriesPipe,
+        PageKind expectedKind)
+    {
+        var page = new WikipediaPageContent(
+            PageId: 5001,
+            Title: title,
+            DisplayTitle: title,
+            CanonicalUrl: MathsTerm.BuildWikipediaUrl(title),
+            HtmlContent: html,
+            Sections: [],
+            Categories: categoriesPipe.Split('|'),
+            InternalLinks: []);
+
+        var result = await _heuristic.ClassifyAsync(page);
+        Assert.Equal(expectedKind, result.Kind);
+    }
+
+    [Fact]
+    public void DomainEntityExtractor_Person_DropsLegacySeeAlsoAsteroidsAndCraters()
+    {
+        var html = """
+            <div class="mw-parser-output">
+              <p><b>Euclid</b> was an ancient Greek mathematician active in <a href="/wiki/Alexandria" title="Alexandria">Alexandria</a>.</p>
+              <div class="mw-heading mw-heading2"><h2 id="Works">Works</h2></div>
+              <p>He wrote <a href="/wiki/Euclid%27s_Elements" title="Euclid's Elements">Elements</a> on <a href="/wiki/Euclidean_geometry" title="Euclidean geometry">Euclidean geometry</a> and <a href="/wiki/Number_theory" title="Number theory">number theory</a>.</p>
+              <div class="mw-heading mw-heading2"><h2 id="Legacy">Legacy</h2></div>
+              <p>The asteroid <a href="/wiki/4354_Euclides" title="4354 Euclides">4354 Euclides</a>, <a href="/wiki/Euclides_(crater)" title="Euclides (crater)">Euclides (crater)</a> on the <a href="/wiki/Moon" title="Moon">Moon</a>, and <a href="/wiki/2002_Euler" title="2002 Euler">2002 Euler</a> are named after mathematicians.</p>
+              <div class="mw-heading mw-heading2"><h2 id="See_also">See also</h2></div>
+              <ul><li><a href="/wiki/Desargues_(crater)" title="Desargues (crater)">Desargues (crater)</a></li></ul>
+            </div>
+            """;
+
+        var page = new WikipediaPageContent(
+            PageId: 6001,
+            Title: "Euclid",
+            DisplayTitle: "Euclid",
+            CanonicalUrl: MathsTerm.BuildWikipediaUrl("Euclid"),
+            HtmlContent: html,
+            Sections:
+            [
+                new WikipediaSection(1, 1, 2, "1", "Works", "Works"),
+                new WikipediaSection(2, 1, 2, "2", "Legacy", "Legacy"),
+                new WikipediaSection(3, 1, 2, "3", "See also", "See_also")
+            ],
+            Categories: ["Ancient Greek mathematicians"],
+            InternalLinks: ["Euclid's Elements", "Euclidean geometry", "Number theory", "4354 Euclides", "Euclides (crater)", "Moon"]);
+
+        var person = new DomainEntityExtractor(new MathsTermClassifier()).ExtractPerson(page);
+
+        Assert.Contains("Euclid's Elements", person.RelatedDomainTitles);
+        Assert.Contains("Euclidean geometry", person.RelatedDomainTitles);
+        Assert.DoesNotContain("4354 Euclides", person.RelatedDomainTitles);
+        Assert.DoesNotContain("2002 Euler", person.RelatedDomainTitles);
+        Assert.DoesNotContain("Euclides (crater)", person.RelatedDomainTitles);
+        Assert.DoesNotContain("Desargues (crater)", person.RelatedDomainTitles);
+        Assert.DoesNotContain("Moon", person.RelatedDomainTitles);
+    }
+
+    [Fact]
+    public async Task DictionaryBuilder_RedirectAlias_TracksAliasSeparatelyWithoutInflatingTermCount()
+    {
+        var wiki = new FakeWikipediaAdapter();
+        var canonical = new WikipediaPageContent(
+            PageId: 7001,
+            Title: "Set (mathematics)",
+            DisplayTitle: "Set (mathematics)",
+            CanonicalUrl: MathsTerm.BuildWikipediaUrl("Set (mathematics)"),
+            HtmlContent: """<div class="shortdescription">Mathematical collection of distinct objects</div><p>In mathematics, a <b>set</b> is a collection of different things.</p>""",
+            Sections: [],
+            Categories: ["Set_theory"],
+            InternalLinks: []);
+        wiki.AddPage(canonical);
+        wiki.AddAlias("Sets", canonical);
+        wiki.AddAlias("Set", canonical);
+
+        await using var store = new InMemorySqliteDictionaryAdapter();
+        var classifier = new MathsTermClassifier();
+        var builder = new DictionaryBuilderRole(
+            wiki,
+            store,
+            new RecordingRateLimiter(),
+            new CapturingProgressObserver(),
+            new HeuristicPageClassifierAdapter(classifier),
+            new MathsAreaExtractor(classifier),
+            new MathsTermExtractor(classifier),
+            new DomainEntityExtractor(classifier),
+            Logger.None);
+
+        var summary = await builder.BuildAsync(new DictionaryBuildOptions(
+            Seeds:
+            [
+                new SeedPageFragment("Sets", null, SeedKind.Term),
+                new SeedPageFragment("Set", null, SeedKind.Term)
+            ],
+            Credentials: new WikipediaCredentials(null, null),
+            MaxTerms: 10,
+            MaxDepth: 0));
+
+        Assert.Equal(1, summary.TermsCovered);
+        Assert.Equal(1, await store.CountTermsAsync());
+        var bookmark = await store.LoadBookmarkAsync();
+        Assert.NotNull(bookmark);
+        Assert.Single(bookmark!.CompletedTerms);
+        Assert.Contains("Sets", bookmark.CompletedAliases);
+    }
+
     [Fact]
     public async Task DictionaryBuilder_RoutesAllTaxonomyClassesAndCoalescesAreas()
     {

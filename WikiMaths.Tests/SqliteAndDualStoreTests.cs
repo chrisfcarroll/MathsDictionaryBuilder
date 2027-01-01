@@ -117,6 +117,53 @@ public sealed class SqliteAndDualStoreTests
             .WithProperty("EntityKey").WithValue("Group (mathematics)");
     }
 
+    [Fact]
+    public async Task DualSqliteAdapter_MultipleDefinitions_RoundTripAndOverwriteWithoutDuplicates()
+    {
+        await using var primary = SqliteMathsDictionaryStore.CreateInMemory();
+        await using var secondary = SqliteMathsDictionaryStore.CreateInMemory();
+        await using var dual = new DualSqliteMathsDictionaryAdapter(primary, secondary, "mem1", "mem2", Logger.None);
+        await dual.InitializeAsync();
+
+        var initial = CreateSampleStructure("Group (mathematics)");
+        await dual.UpsertTermAsync(initial);
+
+        var loadedPrimary = await primary.GetTermAsync("Group (mathematics)");
+        var loadedSecondary = await secondary.GetTermAsync("Group (mathematics)");
+        Assert.NotNull(loadedPrimary);
+        Assert.NotNull(loadedSecondary);
+        Assert.Equal(2, loadedPrimary!.Definitions.Count);
+        Assert.Equal(2, loadedSecondary!.Definitions.Count);
+        Assert.Equal(DefinitionKind.Informal, loadedPrimary.Definitions[0].Kind);
+        Assert.Equal(DefinitionKind.ByAxiomatisation, loadedPrimary.Definitions[1].Kind);
+        Assert.Equal("Definition", loadedPrimary.Definitions[1].SourceSection);
+        Assert.Equal(initial.Definitions[1].Axioms, loadedSecondary.Definitions[1].Axioms);
+
+        // Overwrite with 3 definitions and verify old ordinals are cleanly replaced
+        var updated = initial with
+        {
+            Definitions =
+            [
+                .. initial.Definitions,
+                new MathsDefinition(
+                    Kind: DefinitionKind.ByConstruction,
+                    Label: "Cayley representation",
+                    PlainText: "Every group is isomorphic to a subgroup of a symmetric group.",
+                    MarkdownText: "Every group is isomorphic to a subgroup of a symmetric group.",
+                    Axioms: [],
+                    MarkdownAxioms: [],
+                    SourceSection: "Construction")
+            ]
+        };
+
+        await dual.UpsertTermAsync(updated);
+        var allPrimary = await primary.GetAllTermsAsync();
+        var reloaded = Assert.Single(allPrimary);
+        Assert.Equal(3, reloaded.Definitions.Count);
+        Assert.Equal(DefinitionKind.ByConstruction, reloaded.Definitions[2].Kind);
+        Assert.Equal("Cayley representation", reloaded.Definitions[2].Label);
+    }
+
     private static MathsTerm CreateSampleStructure(string title) => new AxiomatisedStructure(
         PageTitle: title,
         DisplayName: title,
@@ -135,7 +182,28 @@ public sealed class SqliteAndDualStoreTests
         TableOfContentsMarkdown: "- Definition\n  - Axioms",
         ReferencedTermTitles: ["Set (mathematics)"],
         Areas: ["Algebra"],
-        ScrapedAtUtc: DateTimeOffset.UtcNow);
+        ScrapedAtUtc: DateTimeOffset.UtcNow)
+    {
+        Definitions =
+        [
+            new MathsDefinition(
+                Kind: DefinitionKind.Informal,
+                Label: "Informal definition",
+                PlainText: "An intuitive collection of symmetries.",
+                MarkdownText: "An intuitive collection of [symmetries](https://en.wikipedia.org/wiki/Symmetry).",
+                Axioms: [],
+                MarkdownAxioms: [],
+                SourceSection: "Lead"),
+            new MathsDefinition(
+                Kind: DefinitionKind.ByAxiomatisation,
+                Label: "Definition",
+                PlainText: "A set equipped with an associative binary operation with identity and inverses.",
+                MarkdownText: "A [set](https://en.wikipedia.org/wiki/Set_(mathematics)) equipped with a [binary operation](https://en.wikipedia.org/wiki/Binary_operation).",
+                Axioms: ["Associativity: (a*b)*c = a*(b*c)"],
+                MarkdownAxioms: ["[Associativity](https://en.wikipedia.org/wiki/Associative_property): (a*b)*c = a*(b*c)"],
+                SourceSection: "Definition")
+        ]
+    };
 
     private static MathsArea CreateSampleArea(string name) => new(
         Name: name,

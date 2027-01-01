@@ -78,7 +78,14 @@ public sealed partial class HeuristicPageClassifierAdapter : IPageClassifier
                 : new PageClassification(PageKind.Irrelevancy, 0.90, "Heuristic", "Non-mathematical publication");
         }
 
-        if (IsOtherMathsTopic(title, opening, categories))
+        if (InformalUmbrellaTitles.Contains(title))
+        {
+            return new PageClassification(PageKind.InformalMathsObject, 0.93, "Heuristic", "Umbrella or primitive mathematical concept");
+        }
+
+        if (IsOtherMathsTopic(title, opening, categories) &&
+            !CanonicalAxiomatisedStructureTitles.Contains(title) &&
+            !StructureTitleRegex().IsMatch(title))
         {
             return new PageClassification(PageKind.OtherTopic, 0.91, "Heuristic", "Historical, philosophical, or general topic in mathematics");
         }
@@ -91,11 +98,6 @@ public sealed partial class HeuristicPageClassifierAdapter : IPageClassifier
         if (IsMathsArea(title, shortDesc, opening, categories))
         {
             return new PageClassification(PageKind.Area, 0.92, "Heuristic", "Branch or subfield of mathematics");
-        }
-
-        if (InformalUmbrellaTitles.Contains(title))
-        {
-            return new PageClassification(PageKind.InformalMathsObject, 0.93, "Heuristic", "Umbrella or primitive mathematical concept");
         }
 
         if (IsMathsRelationship(title, shortDesc, opening, categories))
@@ -346,13 +348,13 @@ public sealed partial class HeuristicPageClassifierAdapter : IPageClassifier
             c.Contains("Mathematical operators", StringComparison.OrdinalIgnoreCase));
     }
 
-    [GeneratedRegex(@"\b(Peano axioms|Zermelo|Fraenkel|ZFC|Hilbert's axioms|Euclid's (axioms|postulates)|Kolmogorov axioms|Tarski's axioms|Boolean algebra|Vector space|Metric space|Topological space|Euclidean space|Hilbert space|Banach space|Measure space|Probability space)\b", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\b(Peano axioms|Zermelo|Fraenkel|ZFC|Hilbert's axioms|Euclid's (axioms|postulates)|Parallel postulate|Kolmogorov axioms|Tarski's axioms|Boolean algebra|Vector space|Metric space|Topological space|Euclidean space|Hilbert space|Banach space|Measure space|Probability space)\b", RegexOptions.IgnoreCase)]
     private static partial Regex StructureTitleRegex();
 
     [GeneratedRegex(@"\b(Algebraic structure|Mathematical space|Set of axioms|Axiom system|Axiomatic system|Fundamental space of geometry)\b", RegexOptions.IgnoreCase)]
     private static partial Regex StructureShortDescRegex();
 
-    [GeneratedRegex(@"\b(is an? (algebraic |mathematical )?structure\b|are (a set of )?axioms\b|is an axiom system\b|is a set .* equipped with .* satisfying .* axioms)\b", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\b(is an algebraic structure\b|are (a set of )?axioms\b|is an axiom system\b|is the fifth postulate\b|is a distinctive axiom\b|is a set .* equipped with .* satisfying .* axioms)\b", RegexOptions.IgnoreCase)]
     private static partial Regex StructureLeadRegex();
 
     [GeneratedRegex(@"\b(is a (major )?city|is a town|is a village|is a country|is a sovereign state|is a municipality|is a capital city|is a river|is a mountain|is a region in|is an ancient city|is a historical region)\b", RegexOptions.IgnoreCase)]
@@ -370,10 +372,10 @@ public sealed partial class HeuristicPageClassifierAdapter : IPageClassifier
     [GeneratedRegex(@"\b(mathematician|logician|statistician|geometer|algebraist|number theorist|analyst|topologist)\b", RegexOptions.IgnoreCase)]
     private static partial Regex MathsPersonTextRegex();
 
-    [GeneratedRegex(@"\b(mathematical treatise|mathematics book|book by|academic journal|scientific journal|mathematics journal|monograph|textbook)\b", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\b(mathematical treatise|mathematics book|book by|work on (mathematics|algebra|geometry|number theory|calculus|logic)|academic journal|scientific journal|mathematics journal|monograph|textbook)\b", RegexOptions.IgnoreCase)]
     private static partial Regex PublicationShortDescRegex();
 
-    [GeneratedRegex(@"\b(is a (mathematical |influential |seminal |classic )?(treatise|book|work|monograph|textbook|compendium)|is a (peer-reviewed )?(academic |scientific |mathematics )?journal)\b", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\b(is an?\s+(?:[A-Za-z-]+\s+){0,4}(?:mathematical\s+)?(treatise|book|work|monograph|textbook|compendium)\b|is an?\s+(peer-reviewed\s+)?(academic\s+|scientific\s+|mathematics\s+)?journal\b)", RegexOptions.IgnoreCase)]
     private static partial Regex PublicationLeadRegex();
 
     [GeneratedRegex(@"^(Babylonian|Ancient Greek|Egyptian|Indian|Chinese|Islamic|Medieval|History of|Philosophy of|Foundations of|Rigour in|Rigor in|Mathematical rigour|Mathematical rigor|Mathematics education|Recreational mathematics|Ethnomathematics)", RegexOptions.IgnoreCase)]
@@ -382,10 +384,10 @@ public sealed partial class HeuristicPageClassifierAdapter : IPageClassifier
     [GeneratedRegex(@"\b(refers to the history of|is the history of|is the mathematics (developed|practiced|used) (by|in)|is the branch of philosophy|is the practice of teaching|refers to the standard of)\b", RegexOptions.IgnoreCase)]
     private static partial Regex OtherTopicLeadRegex();
 
-    [GeneratedRegex(@"\b(is (a|the) (major )?(branch|subfield|area|field|part|discipline|subdiscipline) of (mathematics|algebra|geometry|analysis|number theory|topology|logic|combinatorics|statistics|probability)|is the study of algorithms for|is a general theory of mathematical structures|is the mathematical study of)\b", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\b(is (a|the) (major )?(branch|subfield|area|field|part|discipline|subdiscipline) of (mathematics|pure mathematics|applied mathematics|discrete mathematics|algebra|geometry|analysis|number theory|topology|logic|mathematical logic|set theory|combinatorics|statistics|probability|optimization|mathematical optimization)|is the study of algorithms for|is a general theory of mathematical structures|is the mathematical study of)\b", RegexOptions.IgnoreCase)]
     private static partial Regex AreaLeadRegex();
 
-    [GeneratedRegex(@"^(Branch|Subfield|Field|Area|Study) of (mathematics|algebra|geometry|number theory|analysis|topology)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^(Branch|Subfield|Field|Area|Study) of (mathematics|pure mathematics|applied mathematics|algebra|geometry|number theory|analysis|topology|logic|optimization|mathematical optimization)", RegexOptions.IgnoreCase)]
     private static partial Regex AreaShortDescRegex();
 
     [GeneratedRegex(@"\b(Theorem|Lemma|Corollary|Conjecture|Hypothesis|Paradox|Inequality|Identity|Proof of|Criterion)\b", RegexOptions.IgnoreCase)]

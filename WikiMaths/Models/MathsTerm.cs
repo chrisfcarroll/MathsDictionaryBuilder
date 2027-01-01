@@ -24,6 +24,9 @@ public abstract record MathsTerm(
 {
     public abstract TermKind Kind { get; }
 
+    /// <summary>All extracted definitions for this term, each classified by <see cref="DefinitionKind"/>.</summary>
+    public IReadOnlyList<MathsDefinition> Definitions { get; init; } = [];
+
     /// <summary>Primary definition text: formal definition when present, otherwise informal definition.</summary>
     public string TextDefinition => !string.IsNullOrWhiteSpace(FormalDefinition)
         ? FormalDefinition
@@ -57,52 +60,57 @@ public abstract record MathsTerm(
         IReadOnlyList<string> areas,
         DateTimeOffset scrapedAtUtc,
         double classificationConfidence = 1.0,
-        string classificationSource = "Heuristic") => kind switch
+        string classificationSource = "Heuristic",
+        IReadOnlyList<MathsDefinition>? definitions = null)
+    {
+        var defs = definitions ?? [];
+        return kind switch
         {
             TermKind.InformalObject => new InformalMathsObject(
                 pageTitle, displayName, wikipediaUrl,
                 informalDefinition, markdownInformalDefinition, formalDefinition, markdownFormalDefinition, definitionForm,
                 axioms, markdownAxioms, operations, markdownOperations,
                 glossOrLeadSection, isGlossFallbackToLead, tableOfContentsMarkdown,
-                referencedTermTitles, areas, scrapedAtUtc, classificationConfidence, classificationSource),
+                referencedTermTitles, areas, scrapedAtUtc, classificationConfidence, classificationSource) { Definitions = defs },
             TermKind.DefinedObject => new DefinedMathsObject(
                 pageTitle, displayName, wikipediaUrl,
                 informalDefinition, markdownInformalDefinition, formalDefinition, markdownFormalDefinition, definitionForm,
                 axioms, markdownAxioms, operations, markdownOperations,
                 glossOrLeadSection, isGlossFallbackToLead, tableOfContentsMarkdown,
-                referencedTermTitles, areas, scrapedAtUtc, classificationConfidence, classificationSource),
+                referencedTermTitles, areas, scrapedAtUtc, classificationConfidence, classificationSource) { Definitions = defs },
             TermKind.AxiomatisedStructure => new AxiomatisedStructure(
                 pageTitle, displayName, wikipediaUrl,
                 informalDefinition, markdownInformalDefinition, formalDefinition, markdownFormalDefinition, definitionForm,
                 axioms, markdownAxioms, operations, markdownOperations,
                 glossOrLeadSection, isGlossFallbackToLead, tableOfContentsMarkdown,
-                referencedTermTitles, areas, scrapedAtUtc, classificationConfidence, classificationSource),
+                referencedTermTitles, areas, scrapedAtUtc, classificationConfidence, classificationSource) { Definitions = defs },
             TermKind.Operation => new MathsOperation(
                 pageTitle, displayName, wikipediaUrl,
                 informalDefinition, markdownInformalDefinition, formalDefinition, markdownFormalDefinition, definitionForm,
                 axioms, markdownAxioms, operations, markdownOperations,
                 glossOrLeadSection, isGlossFallbackToLead, tableOfContentsMarkdown,
-                referencedTermTitles, areas, scrapedAtUtc, classificationConfidence, classificationSource),
+                referencedTermTitles, areas, scrapedAtUtc, classificationConfidence, classificationSource) { Definitions = defs },
             TermKind.Property => new MathsProperty(
                 pageTitle, displayName, wikipediaUrl,
                 informalDefinition, markdownInformalDefinition, formalDefinition, markdownFormalDefinition, definitionForm,
                 axioms, markdownAxioms, operations, markdownOperations,
                 glossOrLeadSection, isGlossFallbackToLead, tableOfContentsMarkdown,
-                referencedTermTitles, areas, scrapedAtUtc, classificationConfidence, classificationSource),
+                referencedTermTitles, areas, scrapedAtUtc, classificationConfidence, classificationSource) { Definitions = defs },
             TermKind.Relationship => new MathsRelationship(
                 pageTitle, displayName, wikipediaUrl,
                 informalDefinition, markdownInformalDefinition, formalDefinition, markdownFormalDefinition, definitionForm,
                 axioms, markdownAxioms, operations, markdownOperations,
                 glossOrLeadSection, isGlossFallbackToLead, tableOfContentsMarkdown,
-                referencedTermTitles, areas, scrapedAtUtc, classificationConfidence, classificationSource),
+                referencedTermTitles, areas, scrapedAtUtc, classificationConfidence, classificationSource) { Definitions = defs },
             TermKind.Theorem => new MathsTheorem(
                 pageTitle, displayName, wikipediaUrl,
                 informalDefinition, markdownInformalDefinition, formalDefinition, markdownFormalDefinition, definitionForm,
                 axioms, markdownAxioms, operations, markdownOperations,
                 glossOrLeadSection, isGlossFallbackToLead, tableOfContentsMarkdown,
-                referencedTermTitles, areas, scrapedAtUtc, classificationConfidence, classificationSource),
+                referencedTermTitles, areas, scrapedAtUtc, classificationConfidence, classificationSource) { Definitions = defs },
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unsupported term kind.")
         };
+    }
 
     public static string NormalizeKey(string pageTitle)
     {

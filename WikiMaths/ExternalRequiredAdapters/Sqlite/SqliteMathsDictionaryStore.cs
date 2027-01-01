@@ -98,6 +98,19 @@ public sealed class SqliteMathsDictionaryStore : IMathsDictionaryStore
                 scraped_at_utc TEXT NOT NULL
             );
 
+            CREATE TABLE IF NOT EXISTS term_definitions (
+                term_page_title TEXT NOT NULL,
+                ordinal INTEGER NOT NULL,
+                definition_kind TEXT NOT NULL,
+                label TEXT NULL,
+                plain_text TEXT NOT NULL,
+                markdown_text TEXT NOT NULL,
+                axioms_json TEXT NOT NULL,
+                markdown_axioms_json TEXT NOT NULL,
+                source_section TEXT NULL,
+                PRIMARY KEY (term_page_title, ordinal)
+            );
+
             CREATE TABLE IF NOT EXISTS maths_people (
                 page_title TEXT PRIMARY KEY,
                 name TEXT NOT NULL,
@@ -151,79 +164,123 @@ public sealed class SqliteMathsDictionaryStore : IMathsDictionaryStore
     public async Task UpsertTermAsync(MathsTerm term, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(term);
+        var normTitle = MathsTerm.NormalizeKey(term.PageTitle);
+
         await using var conn = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = """
-            INSERT INTO maths_terms (
-                page_title, term_kind, display_name, wikipedia_url,
-                informal_definition, markdown_informal_definition,
-                formal_definition, markdown_formal_definition, definition_form,
-                axioms_json, markdown_axioms_json,
-                operations_json, markdown_operations_json,
-                gloss_or_lead_section, is_gloss_fallback_to_lead,
-                toc_markdown, referenced_terms_json, areas_json,
-                classification_confidence, classification_source, scraped_at_utc
-            ) VALUES (
-                @pageTitle, @termKind, @displayName, @wikipediaUrl,
-                @informalDef, @mdInformalDef,
-                @formalDef, @mdFormalDef, @defForm,
-                @axioms, @mdAxioms,
-                @operations, @mdOperations,
-                @glossOrLead, @isFallback,
-                @tocMarkdown, @refTerms, @areas,
-                @confidence, @source, @scrapedAt
-            )
-            ON CONFLICT(page_title) DO UPDATE SET
-                term_kind = excluded.term_kind,
-                display_name = excluded.display_name,
-                wikipedia_url = excluded.wikipedia_url,
-                informal_definition = excluded.informal_definition,
-                markdown_informal_definition = excluded.markdown_informal_definition,
-                formal_definition = excluded.formal_definition,
-                markdown_formal_definition = excluded.markdown_formal_definition,
-                definition_form = excluded.definition_form,
-                axioms_json = excluded.axioms_json,
-                markdown_axioms_json = excluded.markdown_axioms_json,
-                operations_json = excluded.operations_json,
-                markdown_operations_json = excluded.markdown_operations_json,
-                gloss_or_lead_section = excluded.gloss_or_lead_section,
-                is_gloss_fallback_to_lead = excluded.is_gloss_fallback_to_lead,
-                toc_markdown = excluded.toc_markdown,
-                referenced_terms_json = excluded.referenced_terms_json,
-                areas_json = excluded.areas_json,
-                classification_confidence = excluded.classification_confidence,
-                classification_source = excluded.classification_source,
-                scraped_at_utc = excluded.scraped_at_utc;
-            """;
+        await using var tx = await conn.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
 
-        cmd.Parameters.AddWithValue("@pageTitle", MathsTerm.NormalizeKey(term.PageTitle));
-        cmd.Parameters.AddWithValue("@termKind", term.Kind.ToString());
-        cmd.Parameters.AddWithValue("@displayName", term.DisplayName);
-        cmd.Parameters.AddWithValue("@wikipediaUrl", term.WikipediaUrl);
-        cmd.Parameters.AddWithValue("@informalDef", term.InformalDefinition);
-        cmd.Parameters.AddWithValue("@mdInformalDef", term.MarkdownInformalDefinition);
-        cmd.Parameters.AddWithValue("@formalDef", term.FormalDefinition);
-        cmd.Parameters.AddWithValue("@mdFormalDef", term.MarkdownFormalDefinition);
-        cmd.Parameters.AddWithValue("@defForm", term.DefinitionForm.ToString());
-        cmd.Parameters.AddWithValue("@axioms", SerializeStringList(term.Axioms));
-        cmd.Parameters.AddWithValue("@mdAxioms", SerializeStringList(term.MarkdownAxioms));
-        cmd.Parameters.AddWithValue("@operations", SerializeStringList(term.Operations));
-        cmd.Parameters.AddWithValue("@mdOperations", SerializeStringList(term.MarkdownOperations));
-        cmd.Parameters.AddWithValue("@glossOrLead", term.GlossOrLeadSection);
-        cmd.Parameters.AddWithValue("@isFallback", term.IsGlossFallbackToLead ? 1 : 0);
-        cmd.Parameters.AddWithValue("@tocMarkdown", term.TableOfContentsMarkdown);
-        cmd.Parameters.AddWithValue("@refTerms", SerializeStringList(term.ReferencedTermTitles));
-        cmd.Parameters.AddWithValue("@areas", SerializeStringList(term.Areas));
-        cmd.Parameters.AddWithValue("@confidence", term.ClassificationConfidence);
-        cmd.Parameters.AddWithValue("@source", term.ClassificationSource);
-        cmd.Parameters.AddWithValue("@scrapedAt", term.ScrapedAtUtc.ToString("O"));
+        await using (var cmd = conn.CreateCommand())
+        {
+            cmd.Transaction = (SqliteTransaction)tx;
+            cmd.CommandText = """
+                INSERT INTO maths_terms (
+                    page_title, term_kind, display_name, wikipedia_url,
+                    informal_definition, markdown_informal_definition,
+                    formal_definition, markdown_formal_definition, definition_form,
+                    axioms_json, markdown_axioms_json,
+                    operations_json, markdown_operations_json,
+                    gloss_or_lead_section, is_gloss_fallback_to_lead,
+                    toc_markdown, referenced_terms_json, areas_json,
+                    classification_confidence, classification_source, scraped_at_utc
+                ) VALUES (
+                    @pageTitle, @termKind, @displayName, @wikipediaUrl,
+                    @informalDef, @mdInformalDef,
+                    @formalDef, @mdFormalDef, @defForm,
+                    @axioms, @mdAxioms,
+                    @operations, @mdOperations,
+                    @glossOrLead, @isFallback,
+                    @tocMarkdown, @refTerms, @areas,
+                    @confidence, @source, @scrapedAt
+                )
+                ON CONFLICT(page_title) DO UPDATE SET
+                    term_kind = excluded.term_kind,
+                    display_name = excluded.display_name,
+                    wikipedia_url = excluded.wikipedia_url,
+                    informal_definition = excluded.informal_definition,
+                    markdown_informal_definition = excluded.markdown_informal_definition,
+                    formal_definition = excluded.formal_definition,
+                    markdown_formal_definition = excluded.markdown_formal_definition,
+                    definition_form = excluded.definition_form,
+                    axioms_json = excluded.axioms_json,
+                    markdown_axioms_json = excluded.markdown_axioms_json,
+                    operations_json = excluded.operations_json,
+                    markdown_operations_json = excluded.markdown_operations_json,
+                    gloss_or_lead_section = excluded.gloss_or_lead_section,
+                    is_gloss_fallback_to_lead = excluded.is_gloss_fallback_to_lead,
+                    toc_markdown = excluded.toc_markdown,
+                    referenced_terms_json = excluded.referenced_terms_json,
+                    areas_json = excluded.areas_json,
+                    classification_confidence = excluded.classification_confidence,
+                    classification_source = excluded.classification_source,
+                    scraped_at_utc = excluded.scraped_at_utc;
+                """;
 
-        await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            cmd.Parameters.AddWithValue("@pageTitle", normTitle);
+            cmd.Parameters.AddWithValue("@termKind", term.Kind.ToString());
+            cmd.Parameters.AddWithValue("@displayName", term.DisplayName);
+            cmd.Parameters.AddWithValue("@wikipediaUrl", term.WikipediaUrl);
+            cmd.Parameters.AddWithValue("@informalDef", term.InformalDefinition);
+            cmd.Parameters.AddWithValue("@mdInformalDef", term.MarkdownInformalDefinition);
+            cmd.Parameters.AddWithValue("@formalDef", term.FormalDefinition);
+            cmd.Parameters.AddWithValue("@mdFormalDef", term.MarkdownFormalDefinition);
+            cmd.Parameters.AddWithValue("@defForm", term.DefinitionForm.ToString());
+            cmd.Parameters.AddWithValue("@axioms", SerializeStringList(term.Axioms));
+            cmd.Parameters.AddWithValue("@mdAxioms", SerializeStringList(term.MarkdownAxioms));
+            cmd.Parameters.AddWithValue("@operations", SerializeStringList(term.Operations));
+            cmd.Parameters.AddWithValue("@mdOperations", SerializeStringList(term.MarkdownOperations));
+            cmd.Parameters.AddWithValue("@glossOrLead", term.GlossOrLeadSection);
+            cmd.Parameters.AddWithValue("@isFallback", term.IsGlossFallbackToLead ? 1 : 0);
+            cmd.Parameters.AddWithValue("@tocMarkdown", term.TableOfContentsMarkdown);
+            cmd.Parameters.AddWithValue("@refTerms", SerializeStringList(term.ReferencedTermTitles));
+            cmd.Parameters.AddWithValue("@areas", SerializeStringList(term.Areas));
+            cmd.Parameters.AddWithValue("@confidence", term.ClassificationConfidence);
+            cmd.Parameters.AddWithValue("@source", term.ClassificationSource);
+            cmd.Parameters.AddWithValue("@scrapedAt", term.ScrapedAtUtc.ToString("O"));
+
+            await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        await using (var del = conn.CreateCommand())
+        {
+            del.Transaction = (SqliteTransaction)tx;
+            del.CommandText = "DELETE FROM term_definitions WHERE term_page_title = @pageTitle;";
+            del.Parameters.AddWithValue("@pageTitle", normTitle);
+            await del.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        for (var i = 0; i < term.Definitions.Count; i++)
+        {
+            var def = term.Definitions[i];
+            await using var defCmd = conn.CreateCommand();
+            defCmd.Transaction = (SqliteTransaction)tx;
+            defCmd.CommandText = """
+                INSERT INTO term_definitions (
+                    term_page_title, ordinal, definition_kind, label,
+                    plain_text, markdown_text, axioms_json, markdown_axioms_json, source_section
+                ) VALUES (
+                    @pageTitle, @ordinal, @defKind, @label,
+                    @plainText, @mdText, @axioms, @mdAxioms, @sourceSection
+                );
+                """;
+            defCmd.Parameters.AddWithValue("@pageTitle", normTitle);
+            defCmd.Parameters.AddWithValue("@ordinal", i);
+            defCmd.Parameters.AddWithValue("@defKind", def.Kind.ToString());
+            defCmd.Parameters.AddWithValue("@label", (object?)def.Label ?? DBNull.Value);
+            defCmd.Parameters.AddWithValue("@plainText", def.PlainText);
+            defCmd.Parameters.AddWithValue("@mdText", def.MarkdownText);
+            defCmd.Parameters.AddWithValue("@axioms", SerializeStringList(def.Axioms));
+            defCmd.Parameters.AddWithValue("@mdAxioms", SerializeStringList(def.MarkdownAxioms));
+            defCmd.Parameters.AddWithValue("@sourceSection", (object?)def.SourceSection ?? DBNull.Value);
+            await defCmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<MathsTerm?> GetTermAsync(string pageTitle, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(pageTitle);
+        var normTitle = MathsTerm.NormalizeKey(pageTitle);
         await using var conn = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """
@@ -238,17 +295,30 @@ public sealed class SqliteMathsDictionaryStore : IMathsDictionaryStore
             FROM maths_terms
             WHERE page_title = @pageTitle COLLATE NOCASE;
             """;
-        cmd.Parameters.AddWithValue("@pageTitle", MathsTerm.NormalizeKey(pageTitle));
+        cmd.Parameters.AddWithValue("@pageTitle", normTitle);
 
-        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
-        return await reader.ReadAsync(cancellationToken).ConfigureAwait(false)
-            ? ReadTerm(reader)
-            : null;
+        MathsTerm? term;
+        await using (var reader = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
+        {
+            term = await reader.ReadAsync(cancellationToken).ConfigureAwait(false)
+                ? ReadTerm(reader)
+                : null;
+        }
+
+        if (term is null)
+        {
+            return null;
+        }
+
+        var definitions = await LoadDefinitionsForTermAsync(conn, term.PageTitle, cancellationToken).ConfigureAwait(false);
+        return term with { Definitions = definitions };
     }
 
     public async Task<IReadOnlyList<MathsTerm>> GetAllTermsAsync(CancellationToken cancellationToken = default)
     {
         await using var conn = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        var definitionsByTerm = await LoadAllDefinitionsAsync(conn, cancellationToken).ConfigureAwait(false);
+
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """
             SELECT page_title, term_kind, display_name, wikipedia_url,
@@ -267,10 +337,85 @@ public sealed class SqliteMathsDictionaryStore : IMathsDictionaryStore
         await using var reader = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
-            list.Add(ReadTerm(reader));
+            var term = ReadTerm(reader);
+            if (definitionsByTerm.TryGetValue(term.PageTitle, out var defs))
+            {
+                term = term with { Definitions = defs };
+            }
+
+            list.Add(term);
         }
 
         return list;
+    }
+
+    private static async Task<IReadOnlyList<MathsDefinition>> LoadDefinitionsForTermAsync(
+        SqliteConnection conn,
+        string pageTitle,
+        CancellationToken cancellationToken)
+    {
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT definition_kind, label, plain_text, markdown_text,
+                   axioms_json, markdown_axioms_json, source_section
+            FROM term_definitions
+            WHERE term_page_title = @pageTitle COLLATE NOCASE
+            ORDER BY ordinal;
+            """;
+        cmd.Parameters.AddWithValue("@pageTitle", pageTitle);
+
+        var list = new List<MathsDefinition>();
+        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            list.Add(ReadDefinition(reader, startOffset: 0));
+        }
+
+        return list;
+    }
+
+    private static async Task<Dictionary<string, IReadOnlyList<MathsDefinition>>> LoadAllDefinitionsAsync(
+        SqliteConnection conn,
+        CancellationToken cancellationToken)
+    {
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT term_page_title, definition_kind, label, plain_text, markdown_text,
+                   axioms_json, markdown_axioms_json, source_section
+            FROM term_definitions
+            ORDER BY term_page_title, ordinal;
+            """;
+
+        var map = new Dictionary<string, List<MathsDefinition>>(StringComparer.OrdinalIgnoreCase);
+        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            var title = reader.GetString(0);
+            if (!map.TryGetValue(title, out var bucket))
+            {
+                bucket = [];
+                map[title] = bucket;
+            }
+
+            bucket.Add(ReadDefinition(reader, startOffset: 1));
+        }
+
+        return map.ToDictionary(kvp => kvp.Key, kvp => (IReadOnlyList<MathsDefinition>)kvp.Value, StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static MathsDefinition ReadDefinition(SqliteDataReader r, int startOffset)
+    {
+        var kind = Enum.TryParse<DefinitionKind>(r.GetString(startOffset), ignoreCase: true, out var parsed)
+            ? parsed
+            : DefinitionKind.Other;
+        return new MathsDefinition(
+            Kind: kind,
+            Label: r.IsDBNull(startOffset + 1) ? null : r.GetString(startOffset + 1),
+            PlainText: r.GetString(startOffset + 2),
+            MarkdownText: r.GetString(startOffset + 3),
+            Axioms: DeserializeStringList(r.GetString(startOffset + 4)),
+            MarkdownAxioms: DeserializeStringList(r.GetString(startOffset + 5)),
+            SourceSection: r.IsDBNull(startOffset + 6) ? null : r.GetString(startOffset + 6));
     }
 
     public Task<int> CountTermsAsync(CancellationToken cancellationToken = default) =>

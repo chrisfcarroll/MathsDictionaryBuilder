@@ -362,7 +362,7 @@ public sealed class DictionaryBuilderRole : IDictionaryBuilder
                         bookmark.CompletedTerms.Add(canonicalTitle);
                         if (!canonicalTitle.Equals(normTitle, StringComparison.OrdinalIgnoreCase))
                         {
-                            bookmark.CompletedTerms.Add(normTitle);
+                            bookmark.CompletedAliases.Add(normTitle);
                         }
 
                         bookmark.LastSavedTitle = $"{term.PageTitle} ({term.Kind})";
@@ -401,7 +401,7 @@ public sealed class DictionaryBuilderRole : IDictionaryBuilder
                         bookmark.CompletedAreaPages.Add(canonicalTitle);
                         if (!canonicalTitle.Equals(normTitle, StringComparison.OrdinalIgnoreCase))
                         {
-                            bookmark.CompletedAreaPages.Add(normTitle);
+                            bookmark.CompletedAliases.Add(normTitle);
                         }
 
                         break;
@@ -436,7 +436,7 @@ public sealed class DictionaryBuilderRole : IDictionaryBuilder
                         bookmark.CompletedPeople.Add(canonicalTitle);
                         if (!canonicalTitle.Equals(normTitle, StringComparison.OrdinalIgnoreCase))
                         {
-                            bookmark.CompletedPeople.Add(normTitle);
+                            bookmark.CompletedAliases.Add(normTitle);
                         }
 
                         bookmark.LastSavedTitle = $"{person.Name} (Person)";
@@ -459,7 +459,7 @@ public sealed class DictionaryBuilderRole : IDictionaryBuilder
                         bookmark.CompletedPublications.Add(canonicalTitle);
                         if (!canonicalTitle.Equals(normTitle, StringComparison.OrdinalIgnoreCase))
                         {
-                            bookmark.CompletedPublications.Add(normTitle);
+                            bookmark.CompletedAliases.Add(normTitle);
                         }
 
                         bookmark.LastSavedTitle = $"{publication.Title} (Publication)";
@@ -482,7 +482,7 @@ public sealed class DictionaryBuilderRole : IDictionaryBuilder
                         bookmark.CompletedOtherTopics.Add(canonicalTitle);
                         if (!canonicalTitle.Equals(normTitle, StringComparison.OrdinalIgnoreCase))
                         {
-                            bookmark.CompletedOtherTopics.Add(normTitle);
+                            bookmark.CompletedAliases.Add(normTitle);
                         }
 
                         bookmark.LastSavedTitle = $"{topic.Title} (OtherTopic)";

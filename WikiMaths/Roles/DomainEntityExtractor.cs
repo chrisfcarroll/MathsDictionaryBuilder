@@ -151,11 +151,9 @@ public sealed partial class DomainEntityExtractor
         heading.Contains("Contribution", StringComparison.OrdinalIgnoreCase) ||
         heading.Contains("Research", StringComparison.OrdinalIgnoreCase) ||
         heading.Contains("Mathematics", StringComparison.OrdinalIgnoreCase) ||
-        heading.Contains("Legacy", StringComparison.OrdinalIgnoreCase) ||
         heading.Contains("Publications", StringComparison.OrdinalIgnoreCase) ||
-        heading.Contains("Selected works", StringComparison.OrdinalIgnoreCase) ||
-        heading.Contains("See also", StringComparison.OrdinalIgnoreCase);
+        heading.Contains("Selected works", StringComparison.OrdinalIgnoreCase);
 
-    [GeneratedRegex(@"\b(University|College|Institute|Academy|Society|Observatory|Ministry|Parliament|Government|School|Department|Hospital|Museum|Library|Cathedral|Church|Abbey|Prize|Medal|Award|Fellowship|Fellows|Knight|Order of the|Professor|Chair|Emperor|King|Queen|Prince|Duke|Pope|Tsar|Czar|Bishop|Cardinal|President|Prime Minister|War|Revolution|Empire|Kingdom|Republic|City|County|Province|State of|language|dialect|alphabet|Romanization|Antiquity|Dynasty|Calendar|Politics|Economics|Theology|Philosophy of|Religion|Astronomy|Biology|Chemistry|Medicine|Physics|Optics|Mechanics|Acoustics|Meteorology|Geodesy)\b", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^\d+\s+[A-Z]|\((crater|moon|asteroid|planet|lunar crater)\)$|\b(University|College|Institute|Academy|Society|Observatory|Ministry|Parliament|Government|School|Department|Hospital|Museum|Library|Cathedral|Church|Abbey|Prize|Medal|Award|Fellowship|Fellows|Knight|Order of the|Professor|Chair|Emperor|King|Queen|Prince|Duke|Pope|Tsar|Czar|Bishop|Cardinal|President|Prime Minister|War|Revolution|Empire|Kingdom|Republic|Caliphate|City|County|Province|State of|Athens|Moon|Authorial voice|Academic genealogy|people|language|dialect|alphabet|Romanization|Antiquity|Dynasty|Calendar|Politics|Economics|Theology|Philosophy of|Religion|Astronomy|Biology|Chemistry|Medicine|Physics|Optics|Mechanics|Acoustics|Meteorology|Geodesy|of Russia|of France|of England|of Prussia)\b", RegexOptions.IgnoreCase)]
     private static partial Regex NonDomainInstitutionOrTitleRegex();
 }

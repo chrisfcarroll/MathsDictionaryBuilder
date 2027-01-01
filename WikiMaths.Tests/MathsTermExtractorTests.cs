@@ -350,4 +350,124 @@ public sealed class MathsTermExtractorTests
         Assert.DoesNotContain("Formal definitions take", natural.FormalDefinition);
         Assert.Empty(natural.Operations);
     }
+
+    [Theory]
+    [InlineData("Universal property", "The tensor product satisfies a universal property unique up to unique isomorphism.", false, DefinitionKind.ByUniversalProperty)]
+    [InlineData("Recursive definition", "The factorial is defined recursively with base case 0! = 1.", false, DefinitionKind.ByRecursion)]
+    [InlineData("Set-theoretic construction", "Each natural number is constructed as the set of smaller natural numbers using von Neumann ordinals.", false, DefinitionKind.ByConstruction)]
+    [InlineData("Alternative definition", "A field can equivalently be defined as a commutative division ring.", false, DefinitionKind.ByEquivalence)]
+    [InlineData("Definition via open sets", "A topological space is an ordered pair (X, τ) satisfying the open-set axioms.", true, DefinitionKind.ByAxiomatisation)]
+    [InlineData("Definition", "A function is differentiable if its derivative exists at every point in its domain.", false, DefinitionKind.ByProperty)]
+    [InlineData("Overview", "Historical remarks on notation.", false, DefinitionKind.Other)]
+    public void ClassifyDefinitionKind_CoversAllFormalDefinitionKinds(
+        string heading,
+        string text,
+        bool hasAxioms,
+        DefinitionKind expected)
+    {
+        IReadOnlyList<string> axioms = hasAxioms ? ["Axiom 1: Empty set is open."] : [];
+        Assert.Equal(expected, MathsTermExtractor.ClassifyDefinitionKind(heading, text, axioms));
+    }
+
+    [Fact]
+    public void Extract_NaturalNumberAndFieldFixtures_PopulateMultipleTypedDefinitions()
+    {
+        var natural = _extractor.Extract(_fixtures.GetRequiredFixture("Natural number"), ["Number theory"], kind: TermKind.AxiomatisedStructure);
+        Assert.True(natural.Definitions.Count >= 3, $"Expected >=3 definitions for Natural number, got {natural.Definitions.Count}");
+        Assert.Contains(natural.Definitions, d => d.Kind == DefinitionKind.Informal);
+        Assert.Contains(natural.Definitions, d => d.Kind == DefinitionKind.ByAxiomatisation);
+        Assert.Contains(natural.Definitions, d => d.Kind == DefinitionKind.ByConstruction);
+
+        var field = _extractor.Extract(_fixtures.GetRequiredFixture("Field (mathematics)"), ["Algebra"], kind: TermKind.AxiomatisedStructure);
+        Assert.True(field.Definitions.Count >= 3, $"Expected >=3 definitions for Field, got {field.Definitions.Count}");
+        Assert.Contains(field.Definitions, d => d.Kind == DefinitionKind.Informal);
+        Assert.Contains(field.Definitions, d => d.Kind == DefinitionKind.ByAxiomatisation);
+        Assert.Contains(field.Definitions, d => d.Kind == DefinitionKind.ByEquivalence);
+    }
+
+    [Fact]
+    public void Extract_TopologicalSpaceSubsections_ExtractsOpenSetAxiomsAndMultipleDefinitions()
+    {
+        var html = """
+            <div class="mw-parser-output">
+              <div class="shortdescription">Mathematical space with a notion of closeness</div>
+              <p>In <a href="/wiki/Mathematics" title="Mathematics">mathematics</a>, a <b>topological space</b> is, roughly speaking, a geometrical space in which closeness is defined.</p>
+              <div class="mw-heading mw-heading2"><h2 id="Definitions">Definitions</h2></div>
+              <p>The utility of the notion of a topology is shown by the fact that there are several equivalent definitions of this structure.</p>
+              <div class="mw-heading mw-heading3"><h3 id="Definition_via_neighbourhoods">Definition via neighbourhoods</h3></div>
+              <p>A topology on a set X assigns to each point x a collection of neighbourhoods satisfying the following axioms:</p>
+              <ol>
+                <li>If N is a neighbourhood of x, then x is in N.</li>
+                <li>Every superset of a neighbourhood of x is also a neighbourhood of x.</li>
+              </ol>
+              <div class="mw-heading mw-heading3"><h3 id="Definition_via_open_sets">Definition via open sets</h3></div>
+              <p>A <b>topological space</b> is an ordered pair (X, τ), where X is a <a href="/wiki/Set_(mathematics)" title="Set (mathematics)">set</a> and τ is a collection of subsets of X, satisfying the following axioms:</p>
+              <ol>
+                <li>The <a href="/wiki/Empty_set" title="Empty set">empty set</a> and X itself belong to τ.</li>
+                <li>Any arbitrary (finite or infinite) union of members of τ belongs to τ.</li>
+                <li>The intersection of any finite number of members of τ belongs to τ.</li>
+              </ol>
+              <div class="mw-heading mw-heading3"><h3 id="Definition_via_closed_sets">Definition via closed sets</h3></div>
+              <p>Using De Morgan's laws, a topological space can equivalently be defined via closed sets satisfying the dual axioms:</p>
+              <ol>
+                <li>The empty set and X are closed.</li>
+                <li>Arbitrary intersections of closed sets are closed.</li>
+                <li>Finite unions of closed sets are closed.</li>
+              </ol>
+            </div>
+            """;
+
+        var page = new WikipediaPageContent(
+            PageId: 3001,
+            Title: "Topological space",
+            DisplayTitle: "Topological space",
+            CanonicalUrl: MathsTerm.BuildWikipediaUrl("Topological space"),
+            HtmlContent: html,
+            Sections:
+            [
+                new WikipediaSection(1, 1, 2, "1", "Definitions", "Definitions"),
+                new WikipediaSection(2, 2, 3, "1.1", "Definition via neighbourhoods", "Definition_via_neighbourhoods"),
+                new WikipediaSection(3, 2, 3, "1.2", "Definition via open sets", "Definition_via_open_sets"),
+                new WikipediaSection(4, 2, 3, "1.3", "Definition via closed sets", "Definition_via_closed_sets")
+            ],
+            Categories: ["Topological spaces"],
+            InternalLinks: ["Set (mathematics)", "Empty set"]);
+
+        var term = _extractor.Extract(page, ["Topology"], kind: TermKind.AxiomatisedStructure);
+
+        Assert.IsType<AxiomatisedStructure>(term);
+        Assert.Equal(DefinitionForm.FormalAndAxiomatised, term.DefinitionForm);
+        Assert.Contains("ordered pair", term.FormalDefinition, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(3, term.Axioms.Count);
+        Assert.Contains(term.Axioms, a => a.Contains("empty set", StringComparison.OrdinalIgnoreCase));
+
+        Assert.True(term.Definitions.Count >= 4, $"Expected informal + 3 formal definitions, got {term.Definitions.Count}");
+        Assert.Contains(term.Definitions, d => d.Kind == DefinitionKind.Informal);
+        Assert.Contains(term.Definitions, d => d.Kind == DefinitionKind.ByAxiomatisation && d.Axioms.Count == 3);
+        Assert.Contains(term.Definitions, d => d.Kind == DefinitionKind.ByEquivalence && d.SourceSection == "Definition via closed sets");
+    }
+
+    [Theory]
+    [InlineData("Differentiable function", "<p>In calculus, a differentiable function of one real variable is a function whose derivative exists at each point in its domain.</p>")]
+    [InlineData("Linear equation", "<p>In mathematics, a linear equation is an equation that may be put in the form a_1 x_1 + ... + a_n x_n + b = 0.</p>")]
+    [InlineData("Algebraic equation", "<p>In mathematics, an algebraic equation is an equation of the form P = 0, where P is a polynomial with coefficients in some field.</p>")]
+    public void Extract_FormalLeadDefinitions_ClassifyAsFormalDefinedObjects(string title, string html)
+    {
+        var page = new WikipediaPageContent(
+            PageId: 4001,
+            Title: title,
+            DisplayTitle: title,
+            CanonicalUrl: MathsTerm.BuildWikipediaUrl(title),
+            HtmlContent: html,
+            Sections: [],
+            Categories: ["Mathematics"],
+            InternalLinks: []);
+
+        var term = _extractor.Extract(page, kind: TermKind.DefinedObject);
+
+        Assert.IsType<DefinedMathsObject>(term);
+        Assert.Equal(DefinitionForm.Formal, term.DefinitionForm);
+        Assert.False(string.IsNullOrWhiteSpace(term.FormalDefinition));
+        Assert.Contains(term.Definitions, d => d.Kind == DefinitionKind.ByProperty);
+    }
 }
