@@ -520,4 +520,61 @@ public sealed class MathsTermExtractorTests
         Assert.Empty(flt.Axioms);
         Assert.Contains(flt.Definitions, d => d.Kind == DefinitionKind.FormalStatement);
     }
+
+    [Fact]
+    public void Extract_LieAlgebraColonDlParagraphAxiomsAndDenseSetDisjunctiveConditions()
+    {
+        var lieHtml = """
+            <div class="mw-parser-output">
+              <div class="mw-heading mw-heading2"><h2 id="Definition">Definition</h2></div>
+              <p>A Lie algebra is a vector space g over a field F together with a binary operation [x, y] satisfying the following axioms:</p>
+              <dl><dt>Bilinearity:</dt></dl>
+              <p>[ax + by, z] = a[x, z] + b[y, z]</p>
+              <dl><dt>Alternativity:</dt></dl>
+              <p>[x, x] = 0 for all x in g.</p>
+              <dl><dt>Jacobi identity:</dt></dl>
+              <p>[x, [y, z]] + [y, [z, x]] + [z, [x, y]] = 0.</p>
+            </div>
+            """;
+
+        var liePage = new WikipediaPageContent(
+            PageId: 4003,
+            Title: "Lie algebra",
+            DisplayTitle: "Lie algebra",
+            CanonicalUrl: MathsTerm.BuildWikipediaUrl("Lie algebra"),
+            HtmlContent: lieHtml,
+            Sections: [new WikipediaSection(1, 1, 2, "1", "Definition", "Definition")],
+            Categories: ["Lie_algebras"],
+            InternalLinks: []);
+
+        var lie = _extractor.Extract(liePage, ["Algebra"], kind: TermKind.AxiomatisedStructure);
+        Assert.Equal(3, lie.Axioms.Count);
+        Assert.Contains(lie.Axioms, a => a.StartsWith("Bilinearity:") && a.Contains("a[x, z]"));
+        Assert.Contains(lie.Axioms, a => a.StartsWith("Alternativity:") && a.Contains("[x, x] = 0"));
+        Assert.Contains(lie.Axioms, a => a.StartsWith("Jacobi identity:") && a.Contains("[x, [y, z]]"));
+
+        var denseHtml = """
+            <div class="mw-parser-output">
+              <div class="mw-heading mw-heading2"><h2 id="Definition">Definition</h2></div>
+              <p>A subset A is dense in X if any of the following equivalent conditions are satisfied:</p>
+              <ul>
+                <li>The closure of A is X.</li>
+                <li>A intersects every non-empty open subset of X.</li>
+              </ul>
+            </div>
+            """;
+
+        var densePage = new WikipediaPageContent(
+            PageId: 4004,
+            Title: "Dense set",
+            DisplayTitle: "Dense set",
+            CanonicalUrl: MathsTerm.BuildWikipediaUrl("Dense set"),
+            HtmlContent: denseHtml,
+            Sections: [new WikipediaSection(1, 1, 2, "1", "Definition", "Definition")],
+            Categories: ["Topological_spaces"],
+            InternalLinks: []);
+
+        var dense = _extractor.Extract(densePage, ["Topology"], kind: TermKind.DefinedObject);
+        Assert.Empty(dense.Axioms);
+    }
 }

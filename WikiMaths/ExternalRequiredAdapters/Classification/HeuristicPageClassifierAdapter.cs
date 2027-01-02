@@ -102,13 +102,6 @@ public sealed partial class HeuristicPageClassifierAdapter : IPageClassifier
             return new PageClassification(PageKind.Area, 0.92, "Heuristic", "Branch or subfield of mathematics");
         }
 
-        if (IsCategoryOtherMathsTopic(categories) &&
-            !CanonicalAxiomatisedStructureTitles.Contains(title) &&
-            !StructureTitleRegex().IsMatch(title))
-        {
-            return new PageClassification(PageKind.OtherTopic, 0.89, "Heuristic", "Historical, philosophical, or general topic in mathematics");
-        }
-
         if (IsMathsRelationship(title, shortDesc, opening, categories))
         {
             return new PageClassification(PageKind.MathsRelationship, 0.90, "Heuristic", "Mathematical relation or ordering");
@@ -135,9 +128,18 @@ public sealed partial class HeuristicPageClassifierAdapter : IPageClassifier
         }
 
         // Single shared formal-definition check prevents classifier/extractor contradictions
-        return _termExtractor.HasFormalDefinition(page)
-            ? new PageClassification(PageKind.DefinedMathsObject, 0.87, "Heuristic", "Formally defined mathematical object")
-            : new PageClassification(PageKind.InformalMathsObject, 0.82, "Heuristic", "Informally described mathematical object");
+        if (_termExtractor.HasFormalDefinition(page))
+        {
+            return new PageClassification(PageKind.DefinedMathsObject, 0.87, "Heuristic", "Formally defined mathematical object");
+        }
+
+        // Category-based OtherTopic fallback runs only when the page is not a specific maths area, operation, structure, or formally defined object
+        if (IsCategoryOtherMathsTopic(categories))
+        {
+            return new PageClassification(PageKind.OtherTopic, 0.88, "Heuristic", "Historical, philosophical, or general topic in mathematics");
+        }
+
+        return new PageClassification(PageKind.InformalMathsObject, 0.82, "Heuristic", "Informally described mathematical object");
     }
 
     private bool IsAxiomatisedStructure(
@@ -164,11 +166,7 @@ public sealed partial class HeuristicPageClassifierAdapter : IPageClassifier
         if (categories.Any(c =>
                 c.Contains("Algebraic structures", StringComparison.OrdinalIgnoreCase) ||
                 c.Contains("Mathematical axioms", StringComparison.OrdinalIgnoreCase) ||
-                c.Contains("Formal theories", StringComparison.OrdinalIgnoreCase) ||
-                c.Contains("Axiomatic set theory", StringComparison.OrdinalIgnoreCase) ||
-                c.Contains("Metric spaces", StringComparison.OrdinalIgnoreCase) ||
-                c.Contains("Topological spaces", StringComparison.OrdinalIgnoreCase) ||
-                c.Contains("Vector spaces", StringComparison.OrdinalIgnoreCase)))
+                c.Contains("Formal theories", StringComparison.OrdinalIgnoreCase)))
         {
             return true;
         }
@@ -310,6 +308,7 @@ public sealed partial class HeuristicPageClassifierAdapter : IPageClassifier
     {
         if (CanonicalAxiomatisedStructureTitles.Contains(title) ||
             StructureTitleRegex().IsMatch(title) ||
+            title.Equals("Formal proof", StringComparison.OrdinalIgnoreCase) ||
             title.Contains("theorem proving", StringComparison.OrdinalIgnoreCase) ||
             title.Contains("theorem prover", StringComparison.OrdinalIgnoreCase))
         {

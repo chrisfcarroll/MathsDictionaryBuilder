@@ -25,7 +25,7 @@ public sealed partial class MathsTermClassifier
         "dynamical systems", "dynamical_systems", "knots", "braids", "homotopy", "cohomolog",
         "representation theory", "representation_theory", "lie groups", "lie_groups", "galois",
         "binary relations", "equivalence relations", "conjectures", "inequalities",
-        "formal theories", "axiomatic"
+        "formal theories", "axiomatic", "interpolation", "cryptography"
     ];
 
     private static readonly string[] MathsTitleDisambiguators =
@@ -47,7 +47,8 @@ public sealed partial class MathsTermClassifier
         "ISBN", "ISSN", "DOI", "OCLC", "JSTOR", "ArXiv", "CiteSeerX", "S2CID",
         "Wayback Machine", "Wikipedia", "Encyclopædia Britannica", "Oxford English Dictionary",
         "Natural science", "Social science", "Humanities", "Science", "Technology",
-        "18th century", "19th century", "20th century", "21st century", "Middle Ages"
+        "18th century", "19th century", "20th century", "21st century", "Middle Ages",
+        "Serial number", "Program analysis"
     };
 
     /// <summary>
@@ -116,6 +117,13 @@ public sealed partial class MathsTermClassifier
 
         foreach (var c in normalizedCategories)
         {
+            if (c.Contains("serial numbers", StringComparison.OrdinalIgnoreCase) ||
+                c.Contains("identification numbers", StringComparison.OrdinalIgnoreCase) ||
+                c.Contains("telephone numbers", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
             foreach (var kw in MathsCategoryKeywords)
             {
                 if (c.Contains(kw, StringComparison.OrdinalIgnoreCase))

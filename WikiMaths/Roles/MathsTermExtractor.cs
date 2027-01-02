@@ -881,7 +881,10 @@ public sealed partial class MathsTermExtractor
         {
             var line = WikipediaHtmlParser.CleanPlainText(WikipediaHtmlParser.StripTags(page.Sections[i].Line));
             if (AxiomSectionHeadingRegex().IsMatch(line) &&
-                !ExcludedDefinitionHeadingRegex().IsMatch(line))
+                !ExcludedDefinitionHeadingRegex().IsMatch(line) &&
+                !(line.Contains("axiomatic set theory", StringComparison.OrdinalIgnoreCase) &&
+                  !page.Title.Contains("set theory", StringComparison.OrdinalIgnoreCase) &&
+                  !page.Title.Equals("Set (mathematics)", StringComparison.OrdinalIgnoreCase)))
             {
                 var secHtml = WikipediaHtmlParser.ExtractSectionHtml(page.HtmlContent, page.Sections, i, includeSubsections: false);
                 var blocks = WikipediaHtmlParser.ParseBlocks(secHtml);
@@ -1083,7 +1086,7 @@ public sealed partial class MathsTermExtractor
             }
 
             var paraText = blk.Items[0].PlainText;
-            if (!cueRegex.IsMatch(paraText))
+            if (!cueRegex.IsMatch(paraText) || DisjunctiveConditionCueRegex().IsMatch(paraText))
             {
                 continue;
             }
@@ -1098,6 +1101,20 @@ public sealed partial class MathsTermExtractor
                     || (includeTables && next.Kind == WikipediaHtmlParser.BlockKind.Table))
                 {
                     candidate.AddRange(next.Items);
+                }
+                else if (candidate.Count > 0 &&
+                         candidate[^1].PlainText.EndsWith(':') &&
+                         next.Kind is WikipediaHtmlParser.BlockKind.Paragraph or WikipediaHtmlParser.BlockKind.MathBlock &&
+                         next.Items.Count > 0)
+                {
+                    var prev = candidate[^1];
+                    var body = next.Items[0];
+                    var mergedLinks = prev.LinkedPageTitles.Concat(body.LinkedPageTitles).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                    candidate[^1] = new WikipediaHtmlParser.ExtractedText(
+                        $"{prev.PlainText} {body.PlainText}",
+                        $"{prev.MarkdownText} {body.MarkdownText}",
+                        mergedLinks,
+                        prev.HasWikiLinks || body.HasWikiLinks);
                 }
                 else
                 {
@@ -1217,7 +1234,7 @@ public sealed partial class MathsTermExtractor
     [GeneratedRegex(@"^(Informal\s+definition|Intuitive\s+definition)$", RegexOptions.IgnoreCase)]
     private static partial Regex InformalSectionHeadingRegex();
 
-    [GeneratedRegex(@"\b(is defined as|is the set\b|is a set\b|is an ordered pair|is a polynomial equation|is an? equation (of the form|that may be put in the form)|is (differentiable|continuous|integrable|analytic|invertible|measurable|convex|compact|connected|countable) if\b|is a (group|ring|field|space|graph|vector space|module|category|lattice|manifold|topological space|metric space|algebra|sequence|finite sequence)\b.*\b(whose|that|which|with|in which|for which|of)\b|is a generalization of\b|consists of a (nonempty |non-empty )?set\b|is a relation of the form|is a binary (relation|operation|function)|is a number that can be expressed as|is called a .* if\b|consisting of all points|is a part of a straight line|is a locally ringed space|is a coordinate system that specifies|is formed by two|is a Euclidean space of dimension|states that\b|is a proof (by|of)|is a statement that has been proven|is a function\b|is a mapping\b|is the number zero)\b", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\b(is defined as|is the set\b|is a set\b|is an ordered pair|is a pair of (fields|sets|numbers)|is a polynomial equation|is a differential equation\b|is an? equation (of the form|that may be put in the form)|is (said to be )?(a )?(differentiable|continuous|integrable|analytic|invertible|measurable|convex|compact|connected|countable|uncountable|dense|complete|bounded|open|closed|injective|surjective|bijective|orthogonal|symmetric)\b[^.]{0,30}\bif\b|is a (group|ring|field|space|graph|vector space|module|category|lattice|manifold|topological space|metric space|algebra|sequence|finite sequence|square|line segment|real number|complex number|positive real number)\b.*\b(whose|that|which|with|in which|for which|of|joining)\b|is the (positive |negative )?(real |rational |natural )?number (that|which|zero)|are all the (real |complex |rational )?numbers that\b|is the (additive|multiplicative) inverse of\b|is the opposite of a\b|are in the golden ratio if\b|is a generalization of\b|consists of a (nonempty |non-empty )?set\b|is a relation of the form|is a binary (relation|operation|function)|is a number that can be expressed as|is called a .* if\b|consisting of all points|is a part of a straight line|is a locally ringed space|is a coordinate system that specifies|is formed by two|is a Euclidean space of dimension|states that\b|is a proof (by|of)|is a statement that has been proven|is a function\b|is a mapping\b)\b", RegexOptions.IgnoreCase)]
     private static partial Regex FormalDefinitionLeadRegex();
 
     [GeneratedRegex(@"\b(Axioms?|Axiomatic|Postulates?|Formulation|Peano axioms)\b", RegexOptions.IgnoreCase)]
@@ -1225,6 +1242,9 @@ public sealed partial class MathsTermExtractor
 
     [GeneratedRegex(@"\b(axioms?|postulates?|conditions?|requirements?|properties)\b.*\b(satisfied|satisfy|satisfying|obey|obeying|hold|following|below|listed|formulated|are:)\b|\b(following|these)\b.*\b(axioms?|postulates?|conditions?|requirements?|properties)\b|\bsatisfying the following\b", RegexOptions.IgnoreCase)]
     private static partial Regex AxiomCueRegex();
+
+    [GeneratedRegex(@"\b(any of the following|one of the following|equivalent conditions|equivalent definitions|equivalent statements)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex DisjunctiveConditionCueRegex();
 
     [GeneratedRegex(@"\b(is an? (abelian )?group under|form a group under|is a monoid under|distributes over|is distributive|is commutative|is associative|there exists an? (additive|multiplicative)?\s*(identity|inverse))\b", RegexOptions.IgnoreCase)]
     private static partial Regex AxiomConditionItemRegex();
