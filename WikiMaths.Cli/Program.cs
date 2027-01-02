@@ -83,6 +83,9 @@ public static class Program
 
         using var rateLimiter = new WikipediaRateLimiter(TimeSpan.FromMilliseconds(rateLimitMs));
         using var wikipedia = new WikipediaApiAdapter(config.Wikipedia, rateLimiter, logger);
+        using var wikidata = config.Wikipedia.EnableWikidataOntology
+            ? new WikiMaths.ExternalRequiredAdapters.Wikidata.WikidataOntologyAdapter(config.Wikipedia, logger)
+            : null;
         await using var store = new DualSqliteMathsDictionaryAdapter(db1Path, db2Path, logger);
 
         var baseClassifier = new MathsTermClassifier();
@@ -107,7 +110,8 @@ public static class Program
             termExtractor,
             entityExtractor,
             logger,
-            contentExtractor);
+            contentExtractor,
+            wikidata);
 
         using var cts = new CancellationTokenSource();
         ConsoleCancelEventHandler cancelHandler = (_, e) =>

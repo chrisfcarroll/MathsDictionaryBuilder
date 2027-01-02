@@ -43,6 +43,9 @@ public sealed class ParsePayload
 
     [JsonPropertyName("links")]
     public List<ParseLinkDto>? Links { get; set; }
+
+    [JsonPropertyName("properties")]
+    public Dictionary<string, System.Text.Json.JsonElement>? Properties { get; set; }
 }
 
 public sealed class ParseSectionDto

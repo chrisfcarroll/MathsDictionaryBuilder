@@ -95,7 +95,8 @@ public sealed class SqliteMathsDictionaryStore : IMathsDictionaryStore
                 areas_json TEXT NOT NULL,
                 classification_confidence REAL NOT NULL,
                 classification_source TEXT NOT NULL,
-                scraped_at_utc TEXT NOT NULL
+                scraped_at_utc TEXT NOT NULL,
+                wikidata_qid TEXT NULL
             );
 
             CREATE TABLE IF NOT EXISTS term_definitions (
@@ -117,7 +118,8 @@ public sealed class SqliteMathsDictionaryStore : IMathsDictionaryStore
                 wikipedia_url TEXT NOT NULL,
                 summary TEXT NOT NULL,
                 related_domain_titles_json TEXT NOT NULL,
-                scraped_at_utc TEXT NOT NULL
+                scraped_at_utc TEXT NOT NULL,
+                wikidata_qid TEXT NULL
             );
 
             CREATE TABLE IF NOT EXISTS person_relations (
@@ -132,7 +134,8 @@ public sealed class SqliteMathsDictionaryStore : IMathsDictionaryStore
                 wikipedia_url TEXT NOT NULL,
                 summary TEXT NOT NULL,
                 related_domain_titles_json TEXT NOT NULL,
-                scraped_at_utc TEXT NOT NULL
+                scraped_at_utc TEXT NOT NULL,
+                wikidata_qid TEXT NULL
             );
 
             CREATE TABLE IF NOT EXISTS other_topics (
@@ -141,7 +144,8 @@ public sealed class SqliteMathsDictionaryStore : IMathsDictionaryStore
                 wikipedia_url TEXT NOT NULL,
                 summary TEXT NOT NULL,
                 referenced_titles_json TEXT NOT NULL,
-                scraped_at_utc TEXT NOT NULL
+                scraped_at_utc TEXT NOT NULL,
+                wikidata_qid TEXT NULL
             );
 
             CREATE TABLE IF NOT EXISTS irrelevancies (
@@ -159,6 +163,41 @@ public sealed class SqliteMathsDictionaryStore : IMathsDictionaryStore
             );
             """;
         await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+
+        await EnsureColumnExistsAsync(conn, "maths_terms", "wikidata_qid", "TEXT NULL", cancellationToken).ConfigureAwait(false);
+        await EnsureColumnExistsAsync(conn, "maths_people", "wikidata_qid", "TEXT NULL", cancellationToken).ConfigureAwait(false);
+        await EnsureColumnExistsAsync(conn, "maths_publications", "wikidata_qid", "TEXT NULL", cancellationToken).ConfigureAwait(false);
+        await EnsureColumnExistsAsync(conn, "other_topics", "wikidata_qid", "TEXT NULL", cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task EnsureColumnExistsAsync(
+        SqliteConnection conn,
+        string tableName,
+        string columnName,
+        string columnDef,
+        CancellationToken cancellationToken)
+    {
+        await using var check = conn.CreateCommand();
+        check.CommandText = $"PRAGMA table_info({tableName});";
+        var exists = false;
+        await using (var reader = await check.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
+        {
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                if (string.Equals(reader.GetString(1), columnName, StringComparison.OrdinalIgnoreCase))
+                {
+                    exists = true;
+                    break;
+                }
+            }
+        }
+
+        if (!exists)
+        {
+            await using var alter = conn.CreateCommand();
+            alter.CommandText = $"ALTER TABLE {tableName} ADD COLUMN {columnName} {columnDef};";
+            await alter.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
     }
 
     public async Task UpsertTermAsync(MathsTerm term, CancellationToken cancellationToken = default)
@@ -181,7 +220,7 @@ public sealed class SqliteMathsDictionaryStore : IMathsDictionaryStore
                     operations_json, markdown_operations_json,
                     gloss_or_lead_section, is_gloss_fallback_to_lead,
                     toc_markdown, referenced_terms_json, areas_json,
-                    classification_confidence, classification_source, scraped_at_utc
+                    classification_confidence, classification_source, scraped_at_utc, wikidata_qid
                 ) VALUES (
                     @pageTitle, @termKind, @displayName, @wikipediaUrl,
                     @informalDef, @mdInformalDef,
@@ -190,7 +229,7 @@ public sealed class SqliteMathsDictionaryStore : IMathsDictionaryStore
                     @operations, @mdOperations,
                     @glossOrLead, @isFallback,
                     @tocMarkdown, @refTerms, @areas,
-                    @confidence, @source, @scrapedAt
+                    @confidence, @source, @scrapedAt, @wikidataQid
                 )
                 ON CONFLICT(page_title) DO UPDATE SET
                     term_kind = excluded.term_kind,
@@ -212,7 +251,8 @@ public sealed class SqliteMathsDictionaryStore : IMathsDictionaryStore
                     areas_json = excluded.areas_json,
                     classification_confidence = excluded.classification_confidence,
                     classification_source = excluded.classification_source,
-                    scraped_at_utc = excluded.scraped_at_utc;
+                    scraped_at_utc = excluded.scraped_at_utc,
+                    wikidata_qid = excluded.wikidata_qid;
                 """;
 
             cmd.Parameters.AddWithValue("@pageTitle", normTitle);
@@ -236,6 +276,7 @@ public sealed class SqliteMathsDictionaryStore : IMathsDictionaryStore
             cmd.Parameters.AddWithValue("@confidence", term.ClassificationConfidence);
             cmd.Parameters.AddWithValue("@source", term.ClassificationSource);
             cmd.Parameters.AddWithValue("@scrapedAt", term.ScrapedAtUtc.ToString("O"));
+            cmd.Parameters.AddWithValue("@wikidataQid", (object?)term.WikidataQid ?? DBNull.Value);
 
             await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
@@ -291,7 +332,7 @@ public sealed class SqliteMathsDictionaryStore : IMathsDictionaryStore
                    operations_json, markdown_operations_json,
                    gloss_or_lead_section, is_gloss_fallback_to_lead,
                    toc_markdown, referenced_terms_json, areas_json,
-                   classification_confidence, classification_source, scraped_at_utc
+                   classification_confidence, classification_source, scraped_at_utc, wikidata_qid
             FROM maths_terms
             WHERE page_title = @pageTitle COLLATE NOCASE;
             """;
@@ -328,7 +369,7 @@ public sealed class SqliteMathsDictionaryStore : IMathsDictionaryStore
                    operations_json, markdown_operations_json,
                    gloss_or_lead_section, is_gloss_fallback_to_lead,
                    toc_markdown, referenced_terms_json, areas_json,
-                   classification_confidence, classification_source, scraped_at_utc
+                   classification_confidence, classification_source, scraped_at_utc, wikidata_qid
             FROM maths_terms
             ORDER BY page_title;
             """;
@@ -515,14 +556,15 @@ public sealed class SqliteMathsDictionaryStore : IMathsDictionaryStore
         {
             cmd.Transaction = (SqliteTransaction)tx;
             cmd.CommandText = """
-                INSERT INTO maths_people (page_title, name, wikipedia_url, summary, related_domain_titles_json, scraped_at_utc)
-                VALUES (@pageTitle, @name, @url, @summary, @related, @scrapedAt)
+                INSERT INTO maths_people (page_title, name, wikipedia_url, summary, related_domain_titles_json, scraped_at_utc, wikidata_qid)
+                VALUES (@pageTitle, @name, @url, @summary, @related, @scrapedAt, @wikidataQid)
                 ON CONFLICT(page_title) DO UPDATE SET
                     name = excluded.name,
                     wikipedia_url = excluded.wikipedia_url,
                     summary = excluded.summary,
                     related_domain_titles_json = excluded.related_domain_titles_json,
-                    scraped_at_utc = excluded.scraped_at_utc;
+                    scraped_at_utc = excluded.scraped_at_utc,
+                    wikidata_qid = excluded.wikidata_qid;
                 """;
             cmd.Parameters.AddWithValue("@pageTitle", normTitle);
             cmd.Parameters.AddWithValue("@name", person.Name);
@@ -530,6 +572,7 @@ public sealed class SqliteMathsDictionaryStore : IMathsDictionaryStore
             cmd.Parameters.AddWithValue("@summary", person.Summary);
             cmd.Parameters.AddWithValue("@related", SerializeStringList(person.RelatedDomainTitles));
             cmd.Parameters.AddWithValue("@scrapedAt", person.ScrapedAtUtc.ToString("O"));
+            cmd.Parameters.AddWithValue("@wikidataQid", (object?)person.WikidataQid ?? DBNull.Value);
             await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
 
@@ -563,7 +606,7 @@ public sealed class SqliteMathsDictionaryStore : IMathsDictionaryStore
         await using var conn = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            SELECT page_title, name, wikipedia_url, summary, related_domain_titles_json, scraped_at_utc
+            SELECT page_title, name, wikipedia_url, summary, related_domain_titles_json, scraped_at_utc, wikidata_qid
             FROM maths_people
             WHERE page_title = @pageTitle COLLATE NOCASE;
             """;
@@ -580,7 +623,7 @@ public sealed class SqliteMathsDictionaryStore : IMathsDictionaryStore
         await using var conn = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            SELECT page_title, name, wikipedia_url, summary, related_domain_titles_json, scraped_at_utc
+            SELECT page_title, name, wikipedia_url, summary, related_domain_titles_json, scraped_at_utc, wikidata_qid
             FROM maths_people
             ORDER BY name;
             """;
@@ -604,14 +647,15 @@ public sealed class SqliteMathsDictionaryStore : IMathsDictionaryStore
         await using var conn = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            INSERT INTO maths_publications (page_title, title, wikipedia_url, summary, related_domain_titles_json, scraped_at_utc)
-            VALUES (@pageTitle, @title, @url, @summary, @related, @scrapedAt)
+            INSERT INTO maths_publications (page_title, title, wikipedia_url, summary, related_domain_titles_json, scraped_at_utc, wikidata_qid)
+            VALUES (@pageTitle, @title, @url, @summary, @related, @scrapedAt, @wikidataQid)
             ON CONFLICT(page_title) DO UPDATE SET
                 title = excluded.title,
                 wikipedia_url = excluded.wikipedia_url,
                 summary = excluded.summary,
                 related_domain_titles_json = excluded.related_domain_titles_json,
-                scraped_at_utc = excluded.scraped_at_utc;
+                scraped_at_utc = excluded.scraped_at_utc,
+                wikidata_qid = excluded.wikidata_qid;
             """;
         cmd.Parameters.AddWithValue("@pageTitle", MathsTerm.NormalizeKey(publication.PageTitle));
         cmd.Parameters.AddWithValue("@title", publication.Title);
@@ -619,6 +663,7 @@ public sealed class SqliteMathsDictionaryStore : IMathsDictionaryStore
         cmd.Parameters.AddWithValue("@summary", publication.Summary);
         cmd.Parameters.AddWithValue("@related", SerializeStringList(publication.RelatedDomainTitles));
         cmd.Parameters.AddWithValue("@scrapedAt", publication.ScrapedAtUtc.ToString("O"));
+        cmd.Parameters.AddWithValue("@wikidataQid", (object?)publication.WikidataQid ?? DBNull.Value);
         await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
@@ -628,7 +673,7 @@ public sealed class SqliteMathsDictionaryStore : IMathsDictionaryStore
         await using var conn = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            SELECT page_title, title, wikipedia_url, summary, related_domain_titles_json, scraped_at_utc
+            SELECT page_title, title, wikipedia_url, summary, related_domain_titles_json, scraped_at_utc, wikidata_qid
             FROM maths_publications
             WHERE page_title = @pageTitle COLLATE NOCASE;
             """;
@@ -645,7 +690,7 @@ public sealed class SqliteMathsDictionaryStore : IMathsDictionaryStore
         await using var conn = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            SELECT page_title, title, wikipedia_url, summary, related_domain_titles_json, scraped_at_utc
+            SELECT page_title, title, wikipedia_url, summary, related_domain_titles_json, scraped_at_utc, wikidata_qid
             FROM maths_publications
             ORDER BY title;
             """;
@@ -669,14 +714,15 @@ public sealed class SqliteMathsDictionaryStore : IMathsDictionaryStore
         await using var conn = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            INSERT INTO other_topics (page_title, title, wikipedia_url, summary, referenced_titles_json, scraped_at_utc)
-            VALUES (@pageTitle, @title, @url, @summary, @refs, @scrapedAt)
+            INSERT INTO other_topics (page_title, title, wikipedia_url, summary, referenced_titles_json, scraped_at_utc, wikidata_qid)
+            VALUES (@pageTitle, @title, @url, @summary, @refs, @scrapedAt, @wikidataQid)
             ON CONFLICT(page_title) DO UPDATE SET
                 title = excluded.title,
                 wikipedia_url = excluded.wikipedia_url,
                 summary = excluded.summary,
                 referenced_titles_json = excluded.referenced_titles_json,
-                scraped_at_utc = excluded.scraped_at_utc;
+                scraped_at_utc = excluded.scraped_at_utc,
+                wikidata_qid = excluded.wikidata_qid;
             """;
         cmd.Parameters.AddWithValue("@pageTitle", MathsTerm.NormalizeKey(topic.PageTitle));
         cmd.Parameters.AddWithValue("@title", topic.Title);
@@ -684,6 +730,7 @@ public sealed class SqliteMathsDictionaryStore : IMathsDictionaryStore
         cmd.Parameters.AddWithValue("@summary", topic.Summary);
         cmd.Parameters.AddWithValue("@refs", SerializeStringList(topic.ReferencedTitles));
         cmd.Parameters.AddWithValue("@scrapedAt", topic.ScrapedAtUtc.ToString("O"));
+        cmd.Parameters.AddWithValue("@wikidataQid", (object?)topic.WikidataQid ?? DBNull.Value);
         await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
@@ -693,7 +740,7 @@ public sealed class SqliteMathsDictionaryStore : IMathsDictionaryStore
         await using var conn = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            SELECT page_title, title, wikipedia_url, summary, referenced_titles_json, scraped_at_utc
+            SELECT page_title, title, wikipedia_url, summary, referenced_titles_json, scraped_at_utc, wikidata_qid
             FROM other_topics
             WHERE page_title = @pageTitle COLLATE NOCASE;
             """;
@@ -710,7 +757,7 @@ public sealed class SqliteMathsDictionaryStore : IMathsDictionaryStore
         await using var conn = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            SELECT page_title, title, wikipedia_url, summary, referenced_titles_json, scraped_at_utc
+            SELECT page_title, title, wikipedia_url, summary, referenced_titles_json, scraped_at_utc, wikidata_qid
             FROM other_topics
             ORDER BY title;
             """;
@@ -893,7 +940,8 @@ public sealed class SqliteMathsDictionaryStore : IMathsDictionaryStore
             areas: DeserializeStringList(r.GetString(17)),
             scrapedAtUtc: DateTimeOffset.Parse(r.GetString(20)),
             classificationConfidence: r.GetDouble(18),
-            classificationSource: r.GetString(19));
+            classificationSource: r.GetString(19),
+            wikidataQid: r.IsDBNull(21) ? null : r.GetString(21));
     }
 
     private static MathsArea ReadArea(SqliteDataReader r) => new(
@@ -912,7 +960,8 @@ public sealed class SqliteMathsDictionaryStore : IMathsDictionaryStore
         WikipediaUrl: r.GetString(2),
         Summary: r.GetString(3),
         RelatedDomainTitles: DeserializeStringList(r.GetString(4)),
-        ScrapedAtUtc: DateTimeOffset.Parse(r.GetString(5)));
+        ScrapedAtUtc: DateTimeOffset.Parse(r.GetString(5)),
+        WikidataQid: r.IsDBNull(6) ? null : r.GetString(6));
 
     private static MathsPublication ReadPublication(SqliteDataReader r) => new(
         PageTitle: r.GetString(0),
@@ -920,7 +969,8 @@ public sealed class SqliteMathsDictionaryStore : IMathsDictionaryStore
         WikipediaUrl: r.GetString(2),
         Summary: r.GetString(3),
         RelatedDomainTitles: DeserializeStringList(r.GetString(4)),
-        ScrapedAtUtc: DateTimeOffset.Parse(r.GetString(5)));
+        ScrapedAtUtc: DateTimeOffset.Parse(r.GetString(5)),
+        WikidataQid: r.IsDBNull(6) ? null : r.GetString(6));
 
     private static OtherMathsTopic ReadOtherTopic(SqliteDataReader r) => new(
         PageTitle: r.GetString(0),
@@ -928,7 +978,8 @@ public sealed class SqliteMathsDictionaryStore : IMathsDictionaryStore
         WikipediaUrl: r.GetString(2),
         Summary: r.GetString(3),
         ReferencedTitles: DeserializeStringList(r.GetString(4)),
-        ScrapedAtUtc: DateTimeOffset.Parse(r.GetString(5)));
+        ScrapedAtUtc: DateTimeOffset.Parse(r.GetString(5)),
+        WikidataQid: r.IsDBNull(6) ? null : r.GetString(6));
 
     public void Dispose()
     {

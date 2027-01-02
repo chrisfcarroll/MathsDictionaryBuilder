@@ -127,7 +127,7 @@ public sealed class WikipediaApiAdapter : IWikipediaGateway, IDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(pageTitle);
 
         var encodedTitle = Uri.EscapeDataString(pageTitle.Trim());
-        var url = $"{_apiBaseUrl}?action=parse&page={encodedTitle}&prop=text|sections|categories|displaytitle|links&disableeditsection=1&disabletoc=1&redirects=1&format=json&formatversion=2";
+        var url = $"{_apiBaseUrl}?action=parse&page={encodedTitle}&prop=text|sections|categories|displaytitle|links|properties&disableeditsection=1&disabletoc=1&redirects=1&format=json&formatversion=2";
 
         for (var attempt = 1; attempt <= MaxRetries; attempt++)
         {
@@ -226,6 +226,9 @@ public sealed class WikipediaApiAdapter : IWikipediaGateway, IDisposable
             .Select(l => l.Title!)
             .ToList() ?? [];
 
+        var wikidataQid = TryReadStringProperty(payload.Properties, "wikibase_item");
+        var shortDesc = TryReadStringProperty(payload.Properties, "wikibase-shortdesc");
+
         var canonicalTitle = MathsTerm.NormalizeKey(
             string.IsNullOrWhiteSpace(payload.Title) ? requestedTitle : payload.Title);
 
@@ -237,7 +240,20 @@ public sealed class WikipediaApiAdapter : IWikipediaGateway, IDisposable
             HtmlContent: payload.Text ?? string.Empty,
             Sections: sections,
             Categories: categories,
-            InternalLinks: links);
+            InternalLinks: links,
+            WikidataQid: wikidataQid,
+            ShortDescription: shortDesc);
+    }
+
+    private static string? TryReadStringProperty(Dictionary<string, JsonElement>? props, string key)
+    {
+        if (props is null || !props.TryGetValue(key, out var el) || el.ValueKind != JsonValueKind.String)
+        {
+            return null;
+        }
+
+        var val = el.GetString()?.Trim();
+        return string.IsNullOrWhiteSpace(val) ? null : val;
     }
 
     private static TimeSpan? ExtractRetryAfterDelay(HttpResponseMessage response)

@@ -19,6 +19,7 @@ public sealed class DictionaryBuilderRole : IDictionaryBuilder
     private readonly MathsTermExtractor _termExtractor;
     private readonly DomainEntityExtractor _entityExtractor;
     private readonly IPageContentExtractor? _contentExtractor;
+    private readonly IWikidataOntologyGateway? _wikidataGateway;
     private readonly ILogger _logger;
     private readonly ILogger _lifecycleLogger;
 
@@ -32,7 +33,8 @@ public sealed class DictionaryBuilderRole : IDictionaryBuilder
         MathsTermExtractor termExtractor,
         DomainEntityExtractor entityExtractor,
         ILogger logger,
-        IPageContentExtractor? contentExtractor = null)
+        IPageContentExtractor? contentExtractor = null,
+        IWikidataOntologyGateway? wikidataGateway = null)
     {
         _wikipedia = wikipedia;
         _store = store;
@@ -43,6 +45,7 @@ public sealed class DictionaryBuilderRole : IDictionaryBuilder
         _termExtractor = termExtractor;
         _entityExtractor = entityExtractor;
         _contentExtractor = contentExtractor;
+        _wikidataGateway = wikidataGateway;
         _logger = logger;
         _lifecycleLogger = logger.ForContext("SourceContext", LifecycleSourceContext);
     }
@@ -306,6 +309,19 @@ public sealed class DictionaryBuilderRole : IDictionaryBuilder
                     continue;
                 }
 
+                if (_wikidataGateway is not null &&
+                    !string.IsNullOrWhiteSpace(page.WikidataQid) &&
+                    page.WikidataOntology is null)
+                {
+                    var wdMap = await _wikidataGateway
+                        .FetchByQidsAsync([page.WikidataQid], cancellationToken)
+                        .ConfigureAwait(false);
+                    if (wdMap.TryGetValue(page.WikidataQid, out var ont))
+                    {
+                        page = page with { WikidataOntology = ont };
+                    }
+                }
+
                 var classification = await _pageClassifier.ClassifyAsync(page, cancellationToken).ConfigureAwait(false);
 
                 switch (classification.Kind)
@@ -417,6 +433,19 @@ public sealed class DictionaryBuilderRole : IDictionaryBuilder
                                 !await _store.IsIrrelevantAsync(relatedTitle, cancellationToken).ConfigureAwait(false))
                             {
                                 filteredRelated.Add(relatedTitle);
+                            }
+                        }
+
+                        if (_wikidataGateway is not null && filteredRelated.Count > 0)
+                        {
+                            var relatedOntologies = await _wikidataGateway
+                                .FetchByWikipediaTitlesAsync(filteredRelated, cancellationToken)
+                                .ConfigureAwait(false);
+                            if (relatedOntologies.Count > 0)
+                            {
+                                filteredRelated = filteredRelated
+                                    .Where(t => !relatedOntologies.TryGetValue(t, out var ont) || !ont.IsNonDomainPersonRelationTarget)
+                                    .ToList();
                             }
                         }
 

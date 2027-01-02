@@ -6,7 +6,8 @@ public sealed record MathsPerson(
     string WikipediaUrl,
     string Summary,
     IReadOnlyList<string> RelatedDomainTitles,
-    DateTimeOffset ScrapedAtUtc);
+    DateTimeOffset ScrapedAtUtc,
+    string? WikidataQid = null);
 
 public sealed record MathsPublication(
     string PageTitle,
@@ -14,7 +15,8 @@ public sealed record MathsPublication(
     string WikipediaUrl,
     string Summary,
     IReadOnlyList<string> RelatedDomainTitles,
-    DateTimeOffset ScrapedAtUtc);
+    DateTimeOffset ScrapedAtUtc,
+    string? WikidataQid = null);
 
 public sealed record OtherMathsTopic(
     string PageTitle,
@@ -22,7 +24,8 @@ public sealed record OtherMathsTopic(
     string WikipediaUrl,
     string Summary,
     IReadOnlyList<string> ReferencedTitles,
-    DateTimeOffset ScrapedAtUtc);
+    DateTimeOffset ScrapedAtUtc,
+    string? WikidataQid = null);
 
 public sealed record IrrelevantPage(
     string PageTitle,

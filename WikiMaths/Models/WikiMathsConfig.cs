@@ -63,6 +63,8 @@ public sealed class CrawlConfig
 public sealed class WikipediaConfig
 {
     public string BaseUrl { get; set; } = "https://en.wikipedia.org/w/api.php";
+    public string WikidataApiBaseUrl { get; set; } = "https://www.wikidata.org/w/api.php";
+    public bool EnableWikidataOntology { get; set; } = true;
     public string? Username { get; set; }
     public string UserAgent { get; set; } =
         "WikiMaths/1.0 (+https://github.com/local/WikiMaths; registered low-use mathematical dictionary builder)";

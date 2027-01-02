@@ -16,7 +16,10 @@ public sealed record WikipediaPageContent(
     string HtmlContent,
     IReadOnlyList<WikipediaSection> Sections,
     IReadOnlyList<string> Categories,
-    IReadOnlyList<string> InternalLinks);
+    IReadOnlyList<string> InternalLinks,
+    string? WikidataQid = null,
+    string? ShortDescription = null,
+    WikidataEntityOntology? WikidataOntology = null);
 
 /// <summary>
 /// Supplied via CLI input or environment; <see cref="ToString"/> redacts <see cref="Password"/>.

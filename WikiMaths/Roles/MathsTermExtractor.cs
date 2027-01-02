@@ -117,7 +117,8 @@ public sealed partial class MathsTermExtractor
             scrapedAtUtc: scrapedAtUtc ?? DateTimeOffset.UtcNow,
             classificationConfidence: classificationConfidence,
             classificationSource: classificationSource,
-            definitions: definitions);
+            definitions: definitions,
+            wikidataQid: page.WikidataQid);
     }
 
     /// <summary>
@@ -243,7 +244,8 @@ public sealed partial class MathsTermExtractor
             scrapedAtUtc: scrapedAtUtc ?? DateTimeOffset.UtcNow,
             classificationConfidence: classificationConfidence,
             classificationSource: classificationSource,
-            definitions: definitions);
+            definitions: definitions,
+            wikidataQid: page.WikidataQid);
     }
 
     private static (string Plain, string Markdown, List<string> Links) RenderSelectedParagraphBlocks(
@@ -855,6 +857,7 @@ public sealed partial class MathsTermExtractor
     private static bool IsMetaDefinitionIntro(string text) =>
         text.StartsWith("Formal definitions take", StringComparison.OrdinalIgnoreCase) ||
         text.StartsWith("There are several ways to define", StringComparison.OrdinalIgnoreCase) ||
+        text.StartsWith("There are several related notions", StringComparison.OrdinalIgnoreCase) ||
         text.StartsWith("There are many equivalent ways to define", StringComparison.OrdinalIgnoreCase) ||
         text.StartsWith("There are many ways of formally defining", StringComparison.OrdinalIgnoreCase) ||
         text.StartsWith("There are two main ways", StringComparison.OrdinalIgnoreCase) ||
@@ -1153,17 +1156,50 @@ public sealed partial class MathsTermExtractor
             return ([], [], []);
         }
 
-        var plain = items.Select(i => i.PlainText).Where(s => !string.IsNullOrWhiteSpace(s)).ToList();
-        var hasAnyLinks = items.Any(i => i.HasWikiLinks);
+        // Merge standalone lowercase quantifier continuations (e.g. "for all x in g.") onto the preceding axiom item
+        var merged = new List<WikipediaHtmlParser.ExtractedText>(items.Count);
+        foreach (var item in items)
+        {
+            if (string.IsNullOrWhiteSpace(item.PlainText))
+            {
+                continue;
+            }
+
+            if (merged.Count > 0 && IsLowercaseQuantifierContinuation(item.PlainText))
+            {
+                var prev = merged[^1];
+                var linksCombined = prev.LinkedPageTitles.Concat(item.LinkedPageTitles)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                merged[^1] = new WikipediaHtmlParser.ExtractedText(
+                    $"{prev.PlainText} {item.PlainText}",
+                    $"{prev.MarkdownText} {item.MarkdownText}",
+                    linksCombined,
+                    prev.HasWikiLinks || item.HasWikiLinks);
+            }
+            else
+            {
+                merged.Add(item);
+            }
+        }
+
+        var plain = merged.Select(i => i.PlainText).Where(s => !string.IsNullOrWhiteSpace(s)).ToList();
+        var hasAnyLinks = merged.Any(i => i.HasWikiLinks);
         var markdown = hasAnyLinks
-            ? items.Select(i => i.MarkdownText).Where(s => !string.IsNullOrWhiteSpace(s)).ToList()
+            ? merged.Select(i => i.MarkdownText).Where(s => !string.IsNullOrWhiteSpace(s)).ToList()
             : [];
-        var links = items.SelectMany(i => i.LinkedPageTitles)
+        var links = merged.SelectMany(i => i.LinkedPageTitles)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
         return (plain, markdown, links);
     }
+
+    private static bool IsLowercaseQuantifierContinuation(string text) =>
+        text.StartsWith("for all ", StringComparison.Ordinal) ||
+        text.StartsWith("for every ", StringComparison.Ordinal) ||
+        text.StartsWith("for any ", StringComparison.Ordinal) ||
+        text.StartsWith("where ", StringComparison.Ordinal);
 
     private static (string GlossOrLead, bool IsFallbackToLead) ExtractGlossOrLead(
         WikipediaPageContent page,
@@ -1234,7 +1270,7 @@ public sealed partial class MathsTermExtractor
     [GeneratedRegex(@"^(Informal\s+definition|Intuitive\s+definition)$", RegexOptions.IgnoreCase)]
     private static partial Regex InformalSectionHeadingRegex();
 
-    [GeneratedRegex(@"\b(is defined as|is the set\b|is a set\b|is an ordered pair|is a pair of (fields|sets|numbers)|is a polynomial equation|is a differential equation\b|is an? equation (of the form|that may be put in the form)|is (said to be )?(a )?(differentiable|continuous|integrable|analytic|invertible|measurable|convex|compact|connected|countable|uncountable|dense|complete|bounded|open|closed|injective|surjective|bijective|orthogonal|symmetric)\b[^.]{0,30}\bif\b|is a (group|ring|field|space|graph|vector space|module|category|lattice|manifold|topological space|metric space|algebra|sequence|finite sequence|square|line segment|real number|complex number|positive real number)\b.*\b(whose|that|which|with|in which|for which|of|joining)\b|is the (positive |negative )?(real |rational |natural )?number (that|which|zero)|are all the (real |complex |rational )?numbers that\b|is the (additive|multiplicative) inverse of\b|is the opposite of a\b|are in the golden ratio if\b|is a generalization of\b|consists of a (nonempty |non-empty )?set\b|is a relation of the form|is a binary (relation|operation|function)|is a number that can be expressed as|is called a .* if\b|consisting of all points|is a part of a straight line|is a locally ringed space|is a coordinate system that specifies|is formed by two|is a Euclidean space of dimension|states that\b|is a proof (by|of)|is a statement that has been proven|is a function\b|is a mapping\b)\b", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\b(is defined as|is the set\b|is a set\b|is an ordered pair|is a pair of (fields|sets|numbers)|is a polynomial equation|is a differential equation\b|is an? equation (of the form|that may be put in the form)|is (said to be )?(a )?(differentiable|continuous|integrable|analytic|invertible|measurable|convex|compact|connected|countable|uncountable|dense|complete|bounded|open|closed|algebraically closed|injective|surjective|bijective|orthogonal|symmetric)\b[^.]{0,30}\bif\b|is a (group|ring|field|space|graph|vector space|module|category|lattice|manifold|topological space|metric space|algebra|sequence|finite sequence|square|line segment|real number|complex number|positive real number)\b.*\b(whose|that|which|with|in which|for which|of|joining)\b|is the (positive |negative )?(real |rational |natural )?number (that|which|zero)|are all the (real |complex |rational )?numbers that\b|is the (additive|multiplicative) inverse of\b|is the opposite of a\b|are in the golden ratio if\b|is a generalization of\b|consists of a (nonempty |non-empty )?set\b|is a relation of the form|is a binary (relation|operation|function)|is a number that can be expressed as|is called a .* if\b|consisting of all points|is a part of a straight line|is a locally ringed space|is a coordinate system that specifies|is formed by two|is a Euclidean space of dimension|states that\b|is a proof (by|of)|is a statement that has been proven|is a function\b|is a mapping\b)\b", RegexOptions.IgnoreCase)]
     private static partial Regex FormalDefinitionLeadRegex();
 
     [GeneratedRegex(@"\b(Axioms?|Axiomatic|Postulates?|Formulation|Peano axioms)\b", RegexOptions.IgnoreCase)]

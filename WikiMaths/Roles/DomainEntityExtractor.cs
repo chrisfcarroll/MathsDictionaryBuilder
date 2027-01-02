@@ -74,7 +74,8 @@ public sealed partial class DomainEntityExtractor
             WikipediaUrl: string.IsNullOrWhiteSpace(page.CanonicalUrl) ? MathsTerm.BuildWikipediaUrl(page.Title) : page.CanonicalUrl,
             Summary: summary,
             RelatedDomainTitles: related,
-            ScrapedAtUtc: scrapedAtUtc ?? DateTimeOffset.UtcNow);
+            ScrapedAtUtc: scrapedAtUtc ?? DateTimeOffset.UtcNow,
+            WikidataQid: page.WikidataQid);
     }
 
     public MathsPublication ExtractPublication(WikipediaPageContent page, DateTimeOffset? scrapedAtUtc = null)
@@ -92,7 +93,8 @@ public sealed partial class DomainEntityExtractor
             WikipediaUrl: string.IsNullOrWhiteSpace(page.CanonicalUrl) ? MathsTerm.BuildWikipediaUrl(page.Title) : page.CanonicalUrl,
             Summary: summary,
             RelatedDomainTitles: related,
-            ScrapedAtUtc: scrapedAtUtc ?? DateTimeOffset.UtcNow);
+            ScrapedAtUtc: scrapedAtUtc ?? DateTimeOffset.UtcNow,
+            WikidataQid: page.WikidataQid);
     }
 
     public OtherMathsTopic ExtractOtherTopic(WikipediaPageContent page, DateTimeOffset? scrapedAtUtc = null)
@@ -110,7 +112,8 @@ public sealed partial class DomainEntityExtractor
             WikipediaUrl: string.IsNullOrWhiteSpace(page.CanonicalUrl) ? MathsTerm.BuildWikipediaUrl(page.Title) : page.CanonicalUrl,
             Summary: summary,
             ReferencedTitles: referenced,
-            ScrapedAtUtc: scrapedAtUtc ?? DateTimeOffset.UtcNow);
+            ScrapedAtUtc: scrapedAtUtc ?? DateTimeOffset.UtcNow,
+            WikidataQid: page.WikidataQid);
     }
 
     public static bool IsLikelyMathematicalDomainLink(string normalizedTitle)

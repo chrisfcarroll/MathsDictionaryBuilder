@@ -53,12 +53,71 @@ public sealed partial class HeuristicPageClassifierAdapter : IPageClassifier
         ArgumentNullException.ThrowIfNull(page);
 
         var title = MathsTerm.NormalizeKey(page.Title);
-        var shortDesc = WikipediaHtmlParser.ExtractShortDescription(page.HtmlContent) ?? string.Empty;
+        var shortDesc = !string.IsNullOrWhiteSpace(page.ShortDescription)
+            ? page.ShortDescription
+            : WikipediaHtmlParser.ExtractShortDescription(page.HtmlContent) ?? string.Empty;
         var leadHtml = WikipediaHtmlParser.ExtractLeadHtml(page.HtmlContent, page.Sections);
         var leadBlocks = WikipediaHtmlParser.ParseBlocks(leadHtml);
         var lead = leadBlocks.Paragraphs.Count > 0 ? leadBlocks.Paragraphs[0].PlainText : string.Empty;
         var opening = lead.Length > 450 ? lead[..450] : lead;
         var categories = page.Categories.Select(c => c.Replace('_', ' ')).ToList();
+
+        // High-precision CC0 Wikidata P31/P106 ontology signals when present
+        if (page.WikidataOntology is { } wd)
+        {
+            if (wd.IsHuman)
+            {
+                return wd.HasMathematicalOccupation || IsMathsPerson(shortDesc, opening, categories)
+                    ? new PageClassification(PageKind.Person, 0.98, "Heuristic+Wikidata", "Wikidata P31=Q5 human mathematician")
+                    : new PageClassification(PageKind.Irrelevancy, 0.98, "Heuristic+Wikidata", "Wikidata P31=Q5 non-mathematical human");
+            }
+
+            if (wd.IsGeographicOrAstronomical)
+            {
+                return new PageClassification(PageKind.Irrelevancy, 0.98, "Heuristic+Wikidata", "Wikidata geographic or astronomical entity");
+            }
+
+            if (wd.IsSoftware && _baseClassifier.HasMathsSignal(title, shortDesc, opening, categories))
+            {
+                return new PageClassification(PageKind.OtherTopic, 0.95, "Heuristic+Wikidata", "Wikidata P31=Q7397 mathematical software tool");
+            }
+
+            if (wd.IsPublicationWork)
+            {
+                return _baseClassifier.HasMathsSignal(title, shortDesc, opening, categories)
+                    ? new PageClassification(PageKind.Publication, 0.96, "Heuristic+Wikidata", "Wikidata publication/written work in mathematics")
+                    : new PageClassification(PageKind.Irrelevancy, 0.94, "Heuristic+Wikidata", "Wikidata non-mathematical publication");
+            }
+
+            if (wd.IsBranchOfMathematics &&
+                !CanonicalAxiomatisedStructureTitles.Contains(title) &&
+                !StructureTitleRegex().IsMatch(title) &&
+                !IsExplicitOtherMathsTopic(title, opening))
+            {
+                return new PageClassification(PageKind.Area, 0.97, "Heuristic+Wikidata", "Wikidata P31=Q1936384 branch of mathematics");
+            }
+
+            if (wd.IsAxiomaticSystem)
+            {
+                return new PageClassification(PageKind.AxiomatisedStructure, 0.97, "Heuristic+Wikidata", "Wikidata P31=Q792542 axiomatic system");
+            }
+
+            if (wd.IsTheoremOrConjecture &&
+                !CanonicalAxiomatisedStructureTitles.Contains(title) &&
+                !StructureTitleRegex().IsMatch(title) &&
+                !title.Equals("Formal proof", StringComparison.OrdinalIgnoreCase))
+            {
+                return new PageClassification(PageKind.MathsTheorem, 0.97, "Heuristic+Wikidata", "Wikidata theorem or conjecture");
+            }
+
+            if (wd.IsMathematicalProperty &&
+                !title.Contains(" space", StringComparison.OrdinalIgnoreCase) &&
+                !title.Contains(" group", StringComparison.OrdinalIgnoreCase) &&
+                !title.Contains(" game", StringComparison.OrdinalIgnoreCase))
+            {
+                return new PageClassification(PageKind.MathsProperty, 0.94, "Heuristic+Wikidata", "Wikidata P31=Q3924032 mathematical property");
+            }
+        }
 
         if (IsGeographicOrNonMathsEntity(shortDesc, opening, categories))
         {
@@ -150,7 +209,8 @@ public sealed partial class HeuristicPageClassifierAdapter : IPageClassifier
         List<string> categories)
     {
         if (title.Equals("Algebraic structure", StringComparison.OrdinalIgnoreCase) ||
-            title.Equals("Function (mathematics)", StringComparison.OrdinalIgnoreCase))
+            title.Equals("Function (mathematics)", StringComparison.OrdinalIgnoreCase) ||
+            SubstructureOrQualifiedObjectTitleRegex().IsMatch(title))
         {
             return false;
         }
@@ -386,6 +446,9 @@ public sealed partial class HeuristicPageClassifierAdapter : IPageClassifier
     [GeneratedRegex(@"\b(is a (vector space|ring|set|module|monoid|lattice|non-associative|associative|graded|commutative)|is an algebraic structure)\b", RegexOptions.IgnoreCase)]
     private static partial Regex StructureObjectLeadRegex();
 
+    [GeneratedRegex(@"^(Ideal \(ring theory\)|Prime ideal|Maximal ideal|Principal ideal|Subgroup|Normal subgroup|Subring|Subfield|Subspace|Linear subspace|Submodule|Subgraph|Submanifold|Quotient group|Quotient ring|Quotient space|Uncountable set|Countable set|Dense set|Open set|Closed set|Algebraically closed field|Finite group|Abelian group|Cyclic group|Simple group)$", RegexOptions.IgnoreCase)]
+    private static partial Regex SubstructureOrQualifiedObjectTitleRegex();
+
     [GeneratedRegex(@"\b(is a (major )?city|is a town|is a village|is a country|is a sovereign state|is a municipality|is a capital city|is a river|is a mountain|is a region in|is an ancient city|is a historical region)\b", RegexOptions.IgnoreCase)]
     private static partial Regex GeoLeadRegex();
 
@@ -407,7 +470,7 @@ public sealed partial class HeuristicPageClassifierAdapter : IPageClassifier
     [GeneratedRegex(@"\b(is an?\s+(?:[A-Za-z-]+\s+){0,4}(?:mathematical\s+)?(treatise|book|work|monograph|textbook|compendium)\b|is an?\s+(peer-reviewed\s+)?(academic\s+|scientific\s+|mathematics\s+)?journal\b)", RegexOptions.IgnoreCase)]
     private static partial Regex PublicationLeadRegex();
 
-    [GeneratedRegex(@"^(Babylonian|Ancient Greek|Egyptian|Indian|Chinese|Islamic|Medieval|History of|Philosophy of|Foundations of|Rigour|Rigor|Mathematical rigour|Mathematical rigor|Mathematics education|Recreational mathematics|Ethnomathematics|Proof assistant|Interactive theorem prover|Formalism|Controversy over)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^(Babylonian|Ancient Greek|Egyptian|Indian|Chinese|Islamic|Medieval|History of|Philosophy of|Foundations of|Construction of |Rigour|Rigor|Mathematical rigour|Mathematical rigor|Mathematics education|Recreational mathematics|Ethnomathematics|Proof assistant|Interactive theorem prover|Formalism|Controversy over)", RegexOptions.IgnoreCase)]
     private static partial Regex OtherTopicTitleRegex();
 
     [GeneratedRegex(@"\b(refers to the history of|is the history of|is the mathematics (developed|practiced|used) (by|in)|is the branch of philosophy|is the practice of teaching|refers to the standard of|is a software tool to assist)\b", RegexOptions.IgnoreCase)]
