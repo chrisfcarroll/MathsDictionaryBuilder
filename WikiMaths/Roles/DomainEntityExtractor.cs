@@ -160,6 +160,13 @@ public sealed partial class DomainEntityExtractor
             return true;
         }
 
+        // Single-token Arabic scholar names (e.g. "Al-Bīrūnī", "Al-Uqlidisi", "Al-Ma'mun") except famous maths words
+        if (title.StartsWith("Al-", StringComparison.OrdinalIgnoreCase) &&
+            !title.Equals("Al-Jabr", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
         // Multi-word Title-Case proper names without maths keywords are overwhelmingly biographies or non-maths proper nouns
         var words = title.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (words.Length is >= 2 and <= 6)
@@ -246,7 +253,7 @@ public sealed partial class DomainEntityExtractor
         heading.Contains("Publications", StringComparison.OrdinalIgnoreCase) ||
         heading.Contains("Selected works", StringComparison.OrdinalIgnoreCase);
 
-    [GeneratedRegex(@"^\d+\s+[A-Z]|\((crater|moon|asteroid|planet|lunar crater)\)$|\b(University|College|Institute|Academy|Society|Observatory|Ministry|Parliament|Government|School|Department|Hospital|Museum|Library|Cathedral|Church|Abbey|Prize|Medal|Award|Fellowship|Fellows|Knight|Order of the|Professor|Chair|Emperor|King|Queen|Prince|Duke|Pope|Tsar|Czar|Bishop|Cardinal|President|Prime Minister|War|Revolution|Empire|Kingdom|Republic|Caliphate|City|County|Province|State of|Athens|Moon|Authorial voice|Academic genealogy|people|language|dialect|alphabet|Romanization|Antiquity|Dynasty|Calendar|Politics|Economics|Theology|Philosophy of|Religion|Astronomy|Biology|Chemistry|Medicine|Physics|Optics|Mechanics|Acoustics|Meteorology|Geodesy|Electrostatics|Enthalpy|Angular momentum|family|Cogito, ergo sum|of Russia|of France|of England|of Prussia)\b", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^\d+\s+[A-Z]|\((crater|moon|asteroid|planet|lunar crater)\)$|\b(University|College|Institute|Academy|Society|Observatory|Ministry|Parliament|Government|School|Department|Hospital|Museum|Library|Cathedral|Church|Abbey|Prize|Medal|Award|Fellowship|Fellows|Knight|Order of the|Professor|Chair|Emperor|King|Queen|Prince|Duke|Pope|Tsar|Czar|Bishop|Cardinal|President|Prime Minister|War|Revolution|Empire|Kingdom|Republic|Caliphate|City|County|Province|State of|Athens|Moon|Authorial voice|Academic genealogy|people|language|dialect|alphabet|Romanization|Antiquity|Dynasty|Calendar|Politics|Economics|Theology|Philosophy of|Religion|Astronomy|Biology|Chemistry|Medicine|Physics|Optics|Mechanics|Acoustics|Meteorology|Geodesy|Electrostatics|Enthalpy|Angular momentum|Alchemy|Scripture|Candide|Bacillus|Buckling|Black body|Beam expander|Axial precession|free energy|Internal energy|Best of all possible worlds|Dordrecht|Early modern|family|Cogito, ergo sum|of Russia|of France|of England|of Prussia)\b", RegexOptions.IgnoreCase)]
     private static partial Regex NonDomainInstitutionOrTitleRegex();
 
     [GeneratedRegex(@"\((mathematician|philosopher|physicist|astronomer|scientist|writer|author|historian|politician|bishop|nobleman|lawyer|jurist|bishop|king|emperor|city|town|river|film|novel|journal)\)$", RegexOptions.IgnoreCase)]

@@ -12,7 +12,8 @@ public enum DefinitionKind
     ByRecursion = 4,
     ByUniversalProperty = 5,
     ByEquivalence = 6,
-    Other = 7
+    FormalStatement = 7,
+    Other = 8
 }
 
 /// <summary>

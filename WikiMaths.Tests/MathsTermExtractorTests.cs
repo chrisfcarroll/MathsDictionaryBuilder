@@ -475,4 +475,49 @@ public sealed class MathsTermExtractorTests
         Assert.False(string.IsNullOrWhiteSpace(term.FormalDefinition));
         Assert.Contains(term.Definitions, d => d.Kind == DefinitionKind.ByProperty);
     }
+
+    [Fact]
+    public void Extract_MatroidMetaIntroAndTheoremStatement_HandleChildDescentAndFormalStatement()
+    {
+        var matroidHtml = """
+            <div class="mw-parser-output">
+              <p>In combinatorics, a matroid abstracts linear independence.</p>
+              <div class="mw-heading mw-heading2"><h2 id="Definition">Definition</h2></div>
+              <p>There are many equivalent ways to define a (finite) matroid.</p>
+              <div class="mw-heading mw-heading3"><h3 id="Independent_sets">Independent sets</h3></div>
+              <p>A finite matroid M is a pair (E, I) satisfying the following axioms:</p>
+              <ol>
+                <li>The empty set is independent.</li>
+                <li>Every subset of an independent set is independent.</li>
+                <li>Augmentation property holds for independent sets.</li>
+              </ol>
+              <div class="mw-heading mw-heading2"><h2 id="Basic_constructions">Basic constructions</h2></div>
+              <p>There are standard ways to make new matroids out of old ones.</p>
+            </div>
+            """;
+
+        var matroidPage = new WikipediaPageContent(
+            PageId: 4002,
+            Title: "Matroid",
+            DisplayTitle: "Matroid",
+            CanonicalUrl: MathsTerm.BuildWikipediaUrl("Matroid"),
+            HtmlContent: matroidHtml,
+            Sections:
+            [
+                new WikipediaSection(1, 1, 2, "1", "Definition", "Definition"),
+                new WikipediaSection(2, 2, 3, "1.1", "Independent sets", "Independent_sets"),
+                new WikipediaSection(3, 1, 2, "2", "Basic constructions", "Basic_constructions")
+            ],
+            Categories: ["Matroid_theory"],
+            InternalLinks: []);
+
+        var matroid = _extractor.Extract(matroidPage, ["Combinatorics"], kind: TermKind.AxiomatisedStructure);
+        Assert.Equal(3, matroid.Axioms.Count);
+        Assert.DoesNotContain("There are many equivalent ways", matroid.FormalDefinition);
+        Assert.DoesNotContain(matroid.Definitions, d => string.Equals(d.SourceSection, "Basic constructions", StringComparison.OrdinalIgnoreCase));
+
+        var flt = _extractor.Extract(_fixtures.GetRequiredFixture("Fermat's Last Theorem"), ["Number theory"], kind: TermKind.Theorem);
+        Assert.Empty(flt.Axioms);
+        Assert.Contains(flt.Definitions, d => d.Kind == DefinitionKind.FormalStatement);
+    }
 }
