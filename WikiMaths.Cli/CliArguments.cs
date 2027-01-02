@@ -24,6 +24,9 @@ public sealed class CliArguments
     public string? LogPath { get; init; }
     public bool UseStdout { get; init; }
     public bool ResetBookmark { get; init; }
+    public string? EvalBenchmarkPath { get; init; }
+    public string? BenchmarkCacheDir { get; init; }
+    public bool DisableWikidata { get; init; }
     public bool ShowHelp { get; init; }
 
     public static CliArguments Parse(string[] args)
@@ -48,6 +51,9 @@ public sealed class CliArguments
         string? logPath = null;
         var useStdout = false;
         var resetBookmark = false;
+        string? evalBenchmarkPath = null;
+        string? benchmarkCacheDir = null;
+        var disableWikidata = false;
         var showHelp = false;
 
         string RequireValue(string flag, int index)
@@ -162,6 +168,15 @@ public sealed class CliArguments
                 case "--reset-bookmark":
                     resetBookmark = true;
                     break;
+                case "--eval-benchmark":
+                    evalBenchmarkPath = RequireValue(arg, i++);
+                    break;
+                case "--benchmark-cache":
+                    benchmarkCacheDir = RequireValue(arg, i++);
+                    break;
+                case "--disable-wikidata":
+                    disableWikidata = true;
+                    break;
                 default:
                     throw new ArgumentException($"Unknown CLI option '{arg}'. Use --help for usage.");
             }
@@ -189,6 +204,9 @@ public sealed class CliArguments
             LogPath = logPath,
             UseStdout = useStdout,
             ResetBookmark = resetBookmark,
+            EvalBenchmarkPath = evalBenchmarkPath,
+            BenchmarkCacheDir = benchmarkCacheDir,
+            DisableWikidata = disableWikidata,
             ShowHelp = showHelp
         };
     }
@@ -222,6 +240,9 @@ public sealed class CliArguments
               --log-path <path>          Rolling log file path pattern (default: logs/wikimaths-.log)
               --stdout                   Output line-by-line progress to stdout instead of the 5-line console UI
               --reset-bookmark           Clear existing crawl bookmark and start from seeds
+              --eval-benchmark <path>    Evaluate classifier & extractor against a gold benchmark JSON file
+              --benchmark-cache <dir>    Directory to cache fetched benchmark pages (default: data/benchmark_cache)
+              --disable-wikidata         Disable Wikidata P31/P279 ontology enrichment (useful for A/B eval)
           -h, --help                     Show this help message
         """;
 }

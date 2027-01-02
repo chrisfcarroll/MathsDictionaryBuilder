@@ -124,6 +124,21 @@ public static class Program
         Console.CancelKeyPress += cancelHandler;
         try
         {
+            if (!string.IsNullOrWhiteSpace(cli.EvalBenchmarkPath))
+            {
+                return await RunGoldBenchmarkAsync(
+                    cli.EvalBenchmarkPath,
+                    cli.BenchmarkCacheDir ?? Path.Combine(workingDirectory, "data", "benchmark_cache"),
+                    config.Wikipedia.EnableWikidataOntology,
+                    wikipedia,
+                    wikidata,
+                    rateLimiter,
+                    pageClassifier,
+                    termExtractor,
+                    contentExtractor,
+                    cts.Token).ConfigureAwait(false);
+            }
+
             var options = new DictionaryBuildOptions(
                 Seeds: seeds,
                 Credentials: credentials,
@@ -163,6 +178,127 @@ public static class Program
         }
     }
 
+    private static async Task<int> RunGoldBenchmarkAsync(
+        string benchmarkPath,
+        string cacheDir,
+        bool includeWikidataOntology,
+        IWikipediaGateway wikipedia,
+        IWikidataOntologyGateway? wikidata,
+        IRateLimiter rateLimiter,
+        IPageClassifier pageClassifier,
+        MathsTermExtractor termExtractor,
+        IPageContentExtractor? contentExtractor,
+        CancellationToken cancellationToken)
+    {
+        if (!File.Exists(benchmarkPath))
+        {
+            Console.Error.WriteLine($"Benchmark file not found: {benchmarkPath}");
+            return 2;
+        }
+
+        var suiteJson = await File.ReadAllTextAsync(benchmarkPath, cancellationToken).ConfigureAwait(false);
+        var suite = System.Text.Json.JsonSerializer.Deserialize(suiteJson, AdapterJsonContext.Default.GoldBenchmarkSuite);
+        if (suite is null || suite.Entries.Count == 0)
+        {
+            Console.Error.WriteLine($"Benchmark file contains no entries: {benchmarkPath}");
+            return 2;
+        }
+
+        Directory.CreateDirectory(cacheDir);
+        var pagesByTitle = new Dictionary<string, WikipediaPageContent>(StringComparer.OrdinalIgnoreCase);
+        var missingQidPages = new List<(string Key, string CacheFile, WikipediaPageContent Page)>();
+        var fetchedCount = 0;
+
+        foreach (var entry in suite.Entries)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var normTitle = MathsTerm.NormalizeKey(entry.PageTitle);
+            var cacheFile = Path.Combine(cacheDir, BuildSafeCacheFileName(normTitle) + ".json");
+
+            WikipediaPageContent? page = null;
+            if (File.Exists(cacheFile))
+            {
+                var cachedJson = await File.ReadAllTextAsync(cacheFile, cancellationToken).ConfigureAwait(false);
+                var dto = System.Text.Json.JsonSerializer.Deserialize(cachedJson, AdapterJsonContext.Default.CachedBenchmarkPageDto);
+                page = dto?.ToDomain(includeWikidataOntology);
+            }
+
+            if (page is null)
+            {
+                await rateLimiter.WaitForSlotAsync(cancellationToken).ConfigureAwait(false);
+                page = await wikipedia.FetchPageAsync(normTitle, cancellationToken).ConfigureAwait(false);
+                if (page is null)
+                {
+                    Console.Error.WriteLine($"[WARN] Benchmark page not found on Wikipedia: {normTitle}");
+                    continue;
+                }
+
+                fetchedCount++;
+                Console.WriteLine($"[Cache] Fetched {fetchedCount}: {normTitle} (qid={page.WikidataQid ?? "none"})");
+                missingQidPages.Add((normTitle, cacheFile, page));
+            }
+            else if (includeWikidataOntology && page.WikidataOntology is null && !string.IsNullOrWhiteSpace(page.WikidataQid))
+            {
+                missingQidPages.Add((normTitle, cacheFile, page));
+            }
+
+            pagesByTitle[normTitle] = page;
+        }
+
+        if (wikidata is not null && missingQidPages.Count > 0)
+        {
+            var qids = missingQidPages
+                .Select(x => x.Page.WikidataQid)
+                .Where(q => !string.IsNullOrWhiteSpace(q))
+                .Select(q => q!)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            var ontologies = qids.Count > 0
+                ? await wikidata.FetchByQidsAsync(qids, cancellationToken).ConfigureAwait(false)
+                : new Dictionary<string, WikidataEntityOntology>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var (key, cacheFile, page) in missingQidPages)
+            {
+                var enriched = !string.IsNullOrWhiteSpace(page.WikidataQid) &&
+                               ontologies.TryGetValue(page.WikidataQid, out var ont)
+                    ? page with { WikidataOntology = ont }
+                    : page;
+                pagesByTitle[key] = includeWikidataOntology ? enriched : enriched with { WikidataOntology = null };
+
+                var dto = CachedBenchmarkPageDto.FromDomain(enriched);
+                var serialized = System.Text.Json.JsonSerializer.Serialize(dto, AdapterJsonContext.Default.CachedBenchmarkPageDto);
+                await File.WriteAllTextAsync(cacheFile, serialized, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        else
+        {
+            foreach (var (_, cacheFile, page) in missingQidPages)
+            {
+                var dto = CachedBenchmarkPageDto.FromDomain(page);
+                var serialized = System.Text.Json.JsonSerializer.Serialize(dto, AdapterJsonContext.Default.CachedBenchmarkPageDto);
+                await File.WriteAllTextAsync(cacheFile, serialized, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        var evaluator = new GoldBenchmarkEvaluator(pageClassifier, termExtractor, contentExtractor);
+        var report = await evaluator.EvaluateAsync(suite, pagesByTitle, cancellationToken).ConfigureAwait(false);
+        Console.WriteLine(GoldBenchmarkEvaluator.FormatReport(report));
+        return 0;
+    }
+
+    private static string BuildSafeCacheFileName(string title)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        var sb = new StringBuilder(title.Length);
+        foreach (var ch in title)
+        {
+            sb.Append(ch == ' ' || invalid.Contains(ch) ? '_' : ch);
+        }
+
+        return sb.ToString();
+    }
+
     private static void ApplyCliOverrides(CliArguments cli, WikiMathsConfig config)
     {
         if (!string.IsNullOrWhiteSpace(cli.LogLevel)) config.Logging.DefaultLevel = cli.LogLevel;
@@ -183,6 +319,7 @@ public static class Program
 
         if (!string.IsNullOrWhiteSpace(cli.OnnxModelPath)) config.Classifier.OnnxModelPath = cli.OnnxModelPath;
         if (cli.RecurseIntoOtherTopics.HasValue) config.Crawl.RecurseIntoOtherTopics = cli.RecurseIntoOtherTopics.Value;
+        if (cli.DisableWikidata) config.Wikipedia.EnableWikidataOntology = false;
     }
 
     private static WikiMathsConfig LoadEffectiveConfig(CliArguments cli, string workingDirectory)

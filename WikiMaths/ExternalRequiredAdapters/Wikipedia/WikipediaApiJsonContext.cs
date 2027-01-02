@@ -277,6 +277,73 @@ public sealed class TermWorkItemDto
     public int Depth { get; set; }
 }
 
+public sealed class CachedBenchmarkPageDto
+{
+    public int PageId { get; set; }
+    public string Title { get; set; } = string.Empty;
+    public string DisplayTitle { get; set; } = string.Empty;
+    public string CanonicalUrl { get; set; } = string.Empty;
+    public string HtmlContent { get; set; } = string.Empty;
+    public List<CachedSectionDto> Sections { get; set; } = [];
+    public List<string> Categories { get; set; } = [];
+    public List<string> InternalLinks { get; set; } = [];
+    public string? WikidataQid { get; set; }
+    public string? ShortDescription { get; set; }
+    public List<string> WikidataP31 { get; set; } = [];
+    public List<string> WikidataP279 { get; set; } = [];
+    public List<string> WikidataP106 { get; set; } = [];
+
+    public static CachedBenchmarkPageDto FromDomain(WikipediaPageContent p) => new()
+    {
+        PageId = p.PageId,
+        Title = p.Title,
+        DisplayTitle = p.DisplayTitle,
+        CanonicalUrl = p.CanonicalUrl,
+        HtmlContent = p.HtmlContent,
+        Sections = p.Sections.Select(s => new CachedSectionDto
+        {
+            Index = s.Index,
+            TocLevel = s.TocLevel,
+            HeadingLevel = s.HeadingLevel,
+            Number = s.Number,
+            Line = s.Line,
+            Anchor = s.Anchor
+        }).ToList(),
+        Categories = [.. p.Categories],
+        InternalLinks = [.. p.InternalLinks],
+        WikidataQid = p.WikidataQid,
+        ShortDescription = p.ShortDescription,
+        WikidataP31 = p.WikidataOntology is not null ? [.. p.WikidataOntology.InstanceOfQids] : [],
+        WikidataP279 = p.WikidataOntology is not null ? [.. p.WikidataOntology.SubclassOfQids] : [],
+        WikidataP106 = p.WikidataOntology is not null ? [.. p.WikidataOntology.OccupationQids] : []
+    };
+
+    public WikipediaPageContent ToDomain(bool includeWikidataOntology = true) => new(
+        PageId: PageId,
+        Title: Title,
+        DisplayTitle: DisplayTitle,
+        CanonicalUrl: CanonicalUrl,
+        HtmlContent: HtmlContent,
+        Sections: Sections.Select(s => new WikipediaSection(s.Index, s.TocLevel, s.HeadingLevel, s.Number, s.Line, s.Anchor)).ToList(),
+        Categories: Categories,
+        InternalLinks: InternalLinks,
+        WikidataQid: WikidataQid,
+        ShortDescription: ShortDescription,
+        WikidataOntology: includeWikidataOntology && !string.IsNullOrWhiteSpace(WikidataQid) && (WikidataP31.Count > 0 || WikidataP279.Count > 0 || WikidataP106.Count > 0)
+            ? new WikidataEntityOntology(WikidataQid, WikidataP31, WikidataP279, WikidataP106)
+            : null);
+}
+
+public sealed class CachedSectionDto
+{
+    public int Index { get; set; }
+    public int TocLevel { get; set; }
+    public int HeadingLevel { get; set; }
+    public string Number { get; set; } = string.Empty;
+    public string Line { get; set; } = string.Empty;
+    public string Anchor { get; set; } = string.Empty;
+}
+
 [JsonSourceGenerationOptions(PropertyNameCaseInsensitive = true, WriteIndented = false)]
 [JsonSerializable(typeof(ParseApiResponse))]
 [JsonSerializable(typeof(LoginTokenResponse))]
@@ -289,6 +356,8 @@ public sealed class TermWorkItemDto
 [JsonSerializable(typeof(CrawlBookmarkDto))]
 [JsonSerializable(typeof(List<string>))]
 [JsonSerializable(typeof(WikiMathsConfig))]
+[JsonSerializable(typeof(GoldBenchmarkSuite))]
+[JsonSerializable(typeof(CachedBenchmarkPageDto))]
 public partial class AdapterJsonContext : JsonSerializerContext
 {
 }
