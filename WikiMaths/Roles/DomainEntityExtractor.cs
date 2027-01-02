@@ -120,8 +120,100 @@ public sealed partial class DomainEntityExtractor
             return false;
         }
 
-        return !NonDomainInstitutionOrTitleRegex().IsMatch(normalizedTitle);
+        if (NonDomainInstitutionOrTitleRegex().IsMatch(normalizedTitle))
+        {
+            return false;
+        }
+
+        if (IsLikelyBiographicalOrNonMathsProperName(normalizedTitle))
+        {
+            return false;
+        }
+
+        return true;
     }
+
+    private static bool IsLikelyBiographicalOrNonMathsProperName(string title)
+    {
+        // Possessives (e.g. "Fermat's Last Theorem", "Euclid's Elements") are mathematical results or works
+        if (title.Contains("'s ", StringComparison.Ordinal) ||
+            title.Contains("’s ", StringComparison.Ordinal) ||
+            title.EndsWith("'s", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (MathematicalTitleKeywordRegex().IsMatch(title))
+        {
+            return false;
+        }
+
+        // Disambiguated people/places/non-maths topics
+        if (NonMathsDisambiguatorRegex().IsMatch(title))
+        {
+            return true;
+        }
+
+        // Single-word famous surnames/places that are not mathematical concepts themselves
+        if (NonMathsSingleWordNames.Contains(title))
+        {
+            return true;
+        }
+
+        // Multi-word Title-Case proper names without maths keywords are overwhelmingly biographies or non-maths proper nouns
+        var words = title.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length is >= 2 and <= 6)
+        {
+            var significant = 0;
+            var allProper = true;
+            foreach (var raw in words)
+            {
+                var w = raw.Trim(',', '.', '(', ')', '"', '\'', '’');
+                if (w.Length == 0)
+                {
+                    continue;
+                }
+
+                if (ProperNameParticles.Contains(w))
+                {
+                    continue;
+                }
+
+                significant++;
+                // Check if word starts with uppercase (or Arabic prefix like Al-/al-/Ibn)
+                if (!char.IsUpper(w[0]) && !w.StartsWith("al-", StringComparison.OrdinalIgnoreCase) && !w.StartsWith("ibn", StringComparison.OrdinalIgnoreCase))
+                {
+                    allProper = false;
+                    break;
+                }
+            }
+
+            if (allProper && significant >= 2)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static readonly HashSet<string> ProperNameParticles = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "de", "du", "des", "la", "le", "les", "van", "von", "der", "den", "ten", "ter",
+        "da", "di", "del", "della", "of", "the", "and", "ibn", "bin", "bint", "al", "el", "abu", "abū"
+    };
+
+    private static readonly HashSet<string> NonMathsSingleWordNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Archimedes", "Euler", "Gauss", "Leibniz", "Newton", "Fermat", "Euclid", "Descartes",
+        "Hilbert", "Poincaré", "Riemann", "Cauchy", "Lagrange", "Laplace", "Jacobi", "Galois",
+        "Noether", "Cantor", "Gödel", "Turing", "Dirichlet", "Dedekind", "Kronecker", "Weierstrass",
+        "Legendre", "Bernoulli", "Pascal", "Pythagoras", "Aristotle", "Plato", "Ptolemy",
+        "Copernicus", "Galileo", "Kepler", "Heisenberg", "Einstein", "Bachet", "Viète", "Diophantus",
+        "Berlin", "Paris", "London", "Rome", "Athens", "Göttingen", "Cambridge", "Oxford",
+        "Basel", "Baghdad", "Cairo", "Prussia", "France", "Germany", "England", "Russia",
+        "Greece", "Egypt", "Babylon", "China", "India", "Italy", "Switzerland", "Dice"
+    };
 
     private List<string> CollectLeadLinks(WikipediaPageContent page, WikipediaHtmlParser.SectionBlocks leadBlocks)
     {
@@ -154,6 +246,12 @@ public sealed partial class DomainEntityExtractor
         heading.Contains("Publications", StringComparison.OrdinalIgnoreCase) ||
         heading.Contains("Selected works", StringComparison.OrdinalIgnoreCase);
 
-    [GeneratedRegex(@"^\d+\s+[A-Z]|\((crater|moon|asteroid|planet|lunar crater)\)$|\b(University|College|Institute|Academy|Society|Observatory|Ministry|Parliament|Government|School|Department|Hospital|Museum|Library|Cathedral|Church|Abbey|Prize|Medal|Award|Fellowship|Fellows|Knight|Order of the|Professor|Chair|Emperor|King|Queen|Prince|Duke|Pope|Tsar|Czar|Bishop|Cardinal|President|Prime Minister|War|Revolution|Empire|Kingdom|Republic|Caliphate|City|County|Province|State of|Athens|Moon|Authorial voice|Academic genealogy|people|language|dialect|alphabet|Romanization|Antiquity|Dynasty|Calendar|Politics|Economics|Theology|Philosophy of|Religion|Astronomy|Biology|Chemistry|Medicine|Physics|Optics|Mechanics|Acoustics|Meteorology|Geodesy|of Russia|of France|of England|of Prussia)\b", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^\d+\s+[A-Z]|\((crater|moon|asteroid|planet|lunar crater)\)$|\b(University|College|Institute|Academy|Society|Observatory|Ministry|Parliament|Government|School|Department|Hospital|Museum|Library|Cathedral|Church|Abbey|Prize|Medal|Award|Fellowship|Fellows|Knight|Order of the|Professor|Chair|Emperor|King|Queen|Prince|Duke|Pope|Tsar|Czar|Bishop|Cardinal|President|Prime Minister|War|Revolution|Empire|Kingdom|Republic|Caliphate|City|County|Province|State of|Athens|Moon|Authorial voice|Academic genealogy|people|language|dialect|alphabet|Romanization|Antiquity|Dynasty|Calendar|Politics|Economics|Theology|Philosophy of|Religion|Astronomy|Biology|Chemistry|Medicine|Physics|Optics|Mechanics|Acoustics|Meteorology|Geodesy|Electrostatics|Enthalpy|Angular momentum|family|Cogito, ergo sum|of Russia|of France|of England|of Prussia)\b", RegexOptions.IgnoreCase)]
     private static partial Regex NonDomainInstitutionOrTitleRegex();
+
+    [GeneratedRegex(@"\((mathematician|philosopher|physicist|astronomer|scientist|writer|author|historian|politician|bishop|nobleman|lawyer|jurist|bishop|king|emperor|city|town|river|film|novel|journal)\)$", RegexOptions.IgnoreCase)]
+    private static partial Regex NonMathsDisambiguatorRegex();
+
+    [GeneratedRegex(@"\b(theorem|lemma|corollary|conjecture|hypothesis|paradox|axiom|postulate|proof|elements|arithmetica|al-jabr|algorism|disquisitiones|principia|introductio|algebra|geometry|calculus|analysis|topology|combinatorics|arithmetic|trigonometry|mathematics|number|prime|integer|rational|real|complex|group|ring|field|module|vector|matrix|matrices|tensor|space|manifold|surface|curve|line|angle|circle|triangle|polygon|polyhedron|graph|tree|set|function|equation|polynomial|formula|series|sequence|integral|derivative|differential|limit|transform|operator|operation|relation|order|lattice|category|functor|sheaf|scheme|variety|homology|cohomology|homotopy|representation|modular|elliptic|invariant|symmetry|metric|measure|probability|statistics|optimization|algorithm|method|problem|program|law|principle|rule|identity|inequality|constant|criterion|distribution|approximation|interpolation|factorization|reciprocity|congruence|divisibility|mean|sum|product|quotient|fraction|root|exponent|logarithm)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex MathematicalTitleKeywordRegex();
 }

@@ -25,10 +25,11 @@ public sealed partial class MathsTermExtractor
 
         var leadHtml = WikipediaHtmlParser.ExtractLeadHtml(page.HtmlContent, page.Sections);
         var leadBlocks = WikipediaHtmlParser.ParseBlocks(leadHtml);
-        var defSectionBlocks = ExtractDefinitionSectionBlocks(page);
+        var primaryDefSection = ExtractPrimaryDefinitionSection(page);
+        var defSectionBlocks = primaryDefSection?.Blocks;
 
         var (informalDef, mdInformalDef, informalLinks) = ExtractInformalDefinition(page, leadBlocks);
-        var (axioms, mdAxioms, axiomLinks) = ExtractAxioms(page, defSectionBlocks, leadBlocks);
+        var (axioms, mdAxioms, axiomLinks, axiomSectionIdx) = ExtractAxioms(page, defSectionBlocks, leadBlocks);
         var (formalDef, mdFormalDef, formalLinks) = ExtractFormalDefinition(defSectionBlocks, leadBlocks, kind, axioms);
         var (operations, mdOperations, opLinks) = ExtractOperations(page, defSectionBlocks, leadBlocks, axioms);
         var (glossOrLead, isFallbackToLead) = ExtractGlossOrLead(page, leadBlocks);
@@ -80,7 +81,17 @@ public sealed partial class MathsTermExtractor
             displayName = page.Title;
         }
 
-        var definitions = ExtractAllDefinitions(page, informalDef, mdInformalDef, formalDef, mdFormalDef, axioms, mdAxioms, kind);
+        var definitions = ExtractAllDefinitions(
+            page,
+            primaryDefSection,
+            axiomSectionIdx,
+            informalDef,
+            mdInformalDef,
+            formalDef,
+            mdFormalDef,
+            axioms,
+            mdAxioms,
+            kind);
 
         return MathsTerm.Create(
             kind: kind,
@@ -195,7 +206,18 @@ public sealed partial class MathsTermExtractor
             displayName = page.Title;
         }
 
-        var definitions = ExtractAllDefinitions(page, informalDef, mdInformalDef, formalDef, mdFormalDef, axioms, mdAxioms, kind);
+        var primaryDefSection = ExtractPrimaryDefinitionSection(page);
+        var definitions = ExtractAllDefinitions(
+            page,
+            primaryDefSection,
+            axiomSectionIdx: -1,
+            informalDef,
+            mdInformalDef,
+            formalDef,
+            mdFormalDef,
+            axioms,
+            mdAxioms,
+            kind);
 
         return MathsTerm.Create(
             kind: kind,
@@ -300,9 +322,9 @@ public sealed partial class MathsTermExtractor
     {
         var leadHtml = WikipediaHtmlParser.ExtractLeadHtml(page.HtmlContent, page.Sections);
         var leadBlocks = WikipediaHtmlParser.ParseBlocks(leadHtml);
-        var defBlocks = ExtractDefinitionSectionBlocks(page);
+        var defBlocks = ExtractPrimaryDefinitionSection(page)?.Blocks;
 
-        var (axioms, _, _) = ExtractAxioms(page, defBlocks, leadBlocks);
+        var (axioms, _, _, _) = ExtractAxioms(page, defBlocks, leadBlocks);
         return axioms.Count > 0;
     }
 
@@ -314,7 +336,7 @@ public sealed partial class MathsTermExtractor
     {
         var leadHtml = WikipediaHtmlParser.ExtractLeadHtml(page.HtmlContent, page.Sections);
         var leadBlocks = WikipediaHtmlParser.ParseBlocks(leadHtml);
-        var defBlocks = ExtractDefinitionSectionBlocks(page);
+        var defBlocks = ExtractPrimaryDefinitionSection(page)?.Blocks;
 
         var (formal, _, _) = ExtractFormalDefinition(defBlocks, leadBlocks, TermKind.DefinedObject, []);
         return !string.IsNullOrWhiteSpace(formal);
@@ -350,7 +372,13 @@ public sealed partial class MathsTermExtractor
         return sb.ToString();
     }
 
-    private static WikipediaHtmlParser.SectionBlocks? ExtractDefinitionSectionBlocks(WikipediaPageContent page)
+    private sealed record PrimaryDefinitionSection(
+        WikipediaHtmlParser.SectionBlocks Blocks,
+        int SectionIndex,
+        int ParentSectionIndex,
+        string SectionName);
+
+    private static PrimaryDefinitionSection? ExtractPrimaryDefinitionSection(WikipediaPageContent page)
     {
         var definitionSectionIdx = FindDefinitionSectionIndex(page.Sections);
         if (definitionSectionIdx < 0)
@@ -358,6 +386,7 @@ public sealed partial class MathsTermExtractor
             return null;
         }
 
+        var parentLine = WikipediaHtmlParser.CleanPlainText(WikipediaHtmlParser.StripTags(page.Sections[definitionSectionIdx].Line));
         var defHtml = WikipediaHtmlParser.ExtractSectionHtml(
             page.HtmlContent,
             page.Sections,
@@ -371,6 +400,7 @@ public sealed partial class MathsTermExtractor
 
         var bestChildIdx = -1;
         var bestChildScore = -1;
+        var bestChildLine = string.Empty;
 
         for (var i = definitionSectionIdx + 1; i < page.Sections.Count; i++)
         {
@@ -409,6 +439,7 @@ public sealed partial class MathsTermExtractor
             {
                 bestChildScore = score;
                 bestChildIdx = i;
+                bestChildLine = subLine;
             }
         }
 
@@ -422,11 +453,11 @@ public sealed partial class MathsTermExtractor
             var subBlocks = WikipediaHtmlParser.ParseBlocks(subHtml);
             if (subBlocks.Paragraphs.Count > 0)
             {
-                return subBlocks;
+                return new PrimaryDefinitionSection(subBlocks, bestChildIdx, definitionSectionIdx, bestChildLine);
             }
         }
 
-        return defSectionBlocks;
+        return new PrimaryDefinitionSection(defSectionBlocks, definitionSectionIdx, definitionSectionIdx, parentLine);
     }
 
     public static DefinitionKind ClassifyDefinitionKind(
@@ -458,8 +489,7 @@ public sealed partial class MathsTermExtractor
 
         if (axioms.Count > 0 || AxiomSectionHeadingRegex().IsMatch(heading) ||
             heading.Contains("open sets", StringComparison.OrdinalIgnoreCase) ||
-            heading.Contains("neighbourhood", StringComparison.OrdinalIgnoreCase) ||
-            heading.Contains("neighborhood", StringComparison.OrdinalIgnoreCase))
+            heading.Contains("completeness", StringComparison.OrdinalIgnoreCase))
         {
             return DefinitionKind.ByAxiomatisation;
         }
@@ -474,6 +504,8 @@ public sealed partial class MathsTermExtractor
 
     private static IReadOnlyList<MathsDefinition> ExtractAllDefinitions(
         WikipediaPageContent page,
+        PrimaryDefinitionSection? primaryDefSection,
+        int axiomSectionIdx,
         string informalDef,
         string mdInformalDef,
         string formalDef,
@@ -513,41 +545,57 @@ public sealed partial class MathsTermExtractor
                 SourceSection: "Lead"));
         }
 
-        var primarySectionName = FindPrimaryDefinitionSectionName(page.Sections);
+        var primarySectionName = primaryDefSection?.SectionName;
+        var primarySectionIdx = primaryDefSection?.SectionIndex ?? -1;
+        var primaryParentIdx = primaryDefSection?.ParentSectionIndex ?? -1;
+
+        // Only attach primary axioms to the primary definition if they came from the same section (not a separate section like Peano axioms)
+        var axiomsBelongToPrimary = axiomSectionIdx < 0 || axiomSectionIdx == primarySectionIdx;
+        IReadOnlyList<string> attachedAxioms = axiomsBelongToPrimary ? primaryAxioms : [];
+        IReadOnlyList<string> attachedMdAxioms = axiomsBelongToPrimary ? primaryMdAxioms : [];
+
         if (!string.IsNullOrWhiteSpace(formalDef))
         {
-            var formalKind = ClassifyDefinitionKind(primarySectionName, formalDef, primaryAxioms);
+            var formalKind = ClassifyDefinitionKind(primarySectionName, formalDef, attachedAxioms);
             TryAdd(new MathsDefinition(
                 Kind: formalKind,
                 Label: primarySectionName ?? "Primary definition",
                 PlainText: formalDef,
                 MarkdownText: mdFormalDef,
-                Axioms: primaryAxioms,
-                MarkdownAxioms: primaryMdAxioms,
+                Axioms: attachedAxioms,
+                MarkdownAxioms: attachedMdAxioms,
                 SourceSection: primarySectionName ?? "Lead"));
         }
-        else if (primaryAxioms.Count > 0)
+        else if (primaryAxioms.Count > 0 && axiomsBelongToPrimary)
         {
+            var axiomHeading = axiomSectionIdx >= 0
+                ? WikipediaHtmlParser.CleanPlainText(WikipediaHtmlParser.StripTags(page.Sections[axiomSectionIdx].Line))
+                : "Axioms";
             TryAdd(new MathsDefinition(
                 Kind: DefinitionKind.ByAxiomatisation,
-                Label: "Axioms",
+                Label: axiomHeading,
                 PlainText: string.Join("\n", primaryAxioms.Select(a => $"- {a}")),
                 MarkdownText: primaryMdAxioms.Count > 0
                     ? string.Join("\n", primaryMdAxioms.Select(a => $"- {a}"))
                     : string.Join("\n", primaryAxioms.Select(a => $"- {a}")),
                 Axioms: primaryAxioms,
                 MarkdownAxioms: primaryMdAxioms,
-                SourceSection: "Axioms"));
+                SourceSection: axiomHeading));
         }
 
         // Collect additional distinct definitions from definition/construction/axiomatic/alternative subsections
         var emptyLead = new WikipediaHtmlParser.SectionBlocks([], [], [], [], []);
         for (var i = 0; i < page.Sections.Count; i++)
         {
+            if (i == primarySectionIdx || i == primaryParentIdx)
+            {
+                continue;
+            }
+
             var line = WikipediaHtmlParser.CleanPlainText(WikipediaHtmlParser.StripTags(page.Sections[i].Line));
             if (string.IsNullOrWhiteSpace(line) ||
                 NonFormalSubsectionHeadingRegex().IsMatch(line) ||
-                !IsAdditionalDefinitionSectionHeading(line))
+                !IsAdditionalDefinitionSectionHeading(line, page.Title))
             {
                 continue;
             }
@@ -559,7 +607,8 @@ public sealed partial class MathsTermExtractor
                 continue;
             }
 
-            if (blocks.Paragraphs.Count > 0 && blocks.Paragraphs.All(p => IsMetaDefinitionIntro(p.PlainText)))
+            if (blocks.Paragraphs.Count > 0 &&
+                blocks.Paragraphs.All(p => IsMetaDefinitionIntro(p.PlainText) || IsHistoricalProseParagraph(p.PlainText)))
             {
                 continue;
             }
@@ -569,6 +618,11 @@ public sealed partial class MathsTermExtractor
                 : ExtractCuedItems(blocks, AxiomCueRegex(), includeTables: true);
             var (secAxioms, secMdAxioms, _) = FinalizeItemList(secAxiomItems);
             var (secPlain, secMd, _) = ExtractFormalDefinition(blocks, emptyLead, termKind, secAxioms);
+
+            if (IsHistoricalProseParagraph(secPlain) && secAxioms.Count == 0)
+            {
+                continue;
+            }
 
             if (string.IsNullOrWhiteSpace(secPlain) && secAxioms.Count == 0)
             {
@@ -589,24 +643,37 @@ public sealed partial class MathsTermExtractor
         return results;
     }
 
-    private static string? FindPrimaryDefinitionSectionName(IReadOnlyList<WikipediaSection> sections)
+    private static bool IsAdditionalDefinitionSectionHeading(string heading, string pageTitle)
     {
-        var idx = FindDefinitionSectionIndex(sections);
-        return idx >= 0
-            ? WikipediaHtmlParser.CleanPlainText(WikipediaHtmlParser.StripTags(sections[idx].Line))
-            : null;
+        if (ExcludedDefinitionHeadingRegex().IsMatch(heading))
+        {
+            return false;
+        }
+
+        // Do not treat an incidental discussion of "Axiom of choice" on another article (e.g. Set) as a definition of that article
+        if (heading.Equals("Axiom of choice", StringComparison.OrdinalIgnoreCase) &&
+            !pageTitle.Equals("Axiom of choice", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return heading.Contains("definition", StringComparison.OrdinalIgnoreCase) ||
+               heading.Contains("construction", StringComparison.OrdinalIgnoreCase) ||
+               heading.Contains("equivalence classes", StringComparison.OrdinalIgnoreCase) ||
+               heading.Contains("dedekind", StringComparison.OrdinalIgnoreCase) ||
+               heading.Contains("cauchy", StringComparison.OrdinalIgnoreCase) ||
+               heading.Contains("universal property", StringComparison.OrdinalIgnoreCase) ||
+               AxiomSectionHeadingRegex().IsMatch(heading);
     }
 
-    private static bool IsAdditionalDefinitionSectionHeading(string heading) =>
-        heading.Contains("definition", StringComparison.OrdinalIgnoreCase) ||
-        heading.Contains("construction", StringComparison.OrdinalIgnoreCase) ||
-        heading.Contains("equivalence classes", StringComparison.OrdinalIgnoreCase) ||
-        heading.Contains("dedekind", StringComparison.OrdinalIgnoreCase) ||
-        heading.Contains("cauchy", StringComparison.OrdinalIgnoreCase) ||
-        heading.Contains("universal property", StringComparison.OrdinalIgnoreCase) ||
-        (AxiomSectionHeadingRegex().IsMatch(heading) &&
-         !heading.Contains("consequence", StringComparison.OrdinalIgnoreCase) &&
-         !heading.Contains("relaxed", StringComparison.OrdinalIgnoreCase));
+    private static bool IsHistoricalProseParagraph(string text) =>
+        !string.IsNullOrWhiteSpace(text) &&
+        (text.StartsWith("In 19th century", StringComparison.OrdinalIgnoreCase) ||
+         text.StartsWith("In the 19th century", StringComparison.OrdinalIgnoreCase) ||
+         text.StartsWith("In the 18th century", StringComparison.OrdinalIgnoreCase) ||
+         text.StartsWith("In the 20th century", StringComparison.OrdinalIgnoreCase) ||
+         text.StartsWith("Historically,", StringComparison.OrdinalIgnoreCase) ||
+         text.StartsWith("The history of", StringComparison.OrdinalIgnoreCase));
 
     private static int FindDefinitionSectionIndex(IReadOnlyList<WikipediaSection> sections)
     {
@@ -770,19 +837,19 @@ public sealed partial class MathsTermExtractor
         text.StartsWith("Several equivalent definitions", StringComparison.OrdinalIgnoreCase) ||
         text.Contains("there are several equivalent definitions", StringComparison.OrdinalIgnoreCase);
 
-    private static (IReadOnlyList<string> Plain, IReadOnlyList<string> Markdown, List<string> Links) ExtractAxioms(
+    private static (IReadOnlyList<string> Plain, IReadOnlyList<string> Markdown, List<string> Links, int SourceSectionIndex) ExtractAxioms(
         WikipediaPageContent page,
         WikipediaHtmlParser.SectionBlocks? defSectionBlocks,
         WikipediaHtmlParser.SectionBlocks leadBlocks)
     {
         var extractedItems = new List<WikipediaHtmlParser.ExtractedText>();
+        var sourceSectionIdx = -1;
 
         for (var i = 0; i < page.Sections.Count; i++)
         {
             var line = WikipediaHtmlParser.CleanPlainText(WikipediaHtmlParser.StripTags(page.Sections[i].Line));
             if (AxiomSectionHeadingRegex().IsMatch(line) &&
-                !line.Contains("consequence", StringComparison.OrdinalIgnoreCase) &&
-                !line.Contains("relaxed", StringComparison.OrdinalIgnoreCase))
+                !ExcludedDefinitionHeadingRegex().IsMatch(line))
             {
                 var secHtml = WikipediaHtmlParser.ExtractSectionHtml(page.HtmlContent, page.Sections, i, includeSubsections: false);
                 var blocks = WikipediaHtmlParser.ParseBlocks(secHtml);
@@ -790,6 +857,7 @@ public sealed partial class MathsTermExtractor
                 if (found.Count > 0)
                 {
                     extractedItems.AddRange(found);
+                    sourceSectionIdx = i;
                     break;
                 }
             }
@@ -805,7 +873,8 @@ public sealed partial class MathsTermExtractor
             extractedItems.AddRange(ExtractCuedItems(leadBlocks, AxiomCueRegex(), includeTables: true));
         }
 
-        return FinalizeItemList(extractedItems);
+        var (plain, md, links) = FinalizeItemList(extractedItems);
+        return (plain, md, links, sourceSectionIdx);
     }
 
     private static (IReadOnlyList<string> Plain, IReadOnlyList<string> Markdown, List<string> Links) ExtractOperations(
@@ -1152,17 +1221,20 @@ public sealed partial class MathsTermExtractor
     [GeneratedRegex(@"\b(recursive definition|inductive definition|defined recursively|defined inductively|base case)\b", RegexOptions.IgnoreCase)]
     private static partial Regex RecursiveDefinitionRegex();
 
-    [GeneratedRegex(@"\b(construction|set-theoretic|equivalence classes|dedekind|cauchy|von neumann)\b", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\b(construction|set-theoretic|equivalence classes|dedekind cuts?|cauchy|von neumann|quotient ring)\b", RegexOptions.IgnoreCase)]
     private static partial Regex ConstructionHeadingRegex();
 
-    [GeneratedRegex(@"\b(constructed (as|from)|equivalence classes of|ordered pairs of|von Neumann|Dedekind cuts?|Cauchy sequences?)\b", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\b(constructed (as|from)|equivalence classes of|ordered pairs of|von Neumann|Dedekind cuts?|Cauchy sequences?|quotient ring)\b", RegexOptions.IgnoreCase)]
     private static partial Regex ConstructionTextRegex();
 
     [GeneratedRegex(@"\b(alternative|alternate|equivalent|other definitions|via closed sets|via neighbourhoods|via neighborhoods|characterizations?)\b", RegexOptions.IgnoreCase)]
     private static partial Regex EquivalentDefinitionHeadingRegex();
 
-    [GeneratedRegex(@"\b(is defined as|is called .* if\b|is an? equation|is (differentiable|continuous|integrable|analytic|invertible|measurable|convex|compact|connected) if\b|is an? (function|mapping|number|natural number|integer|set|space|matrix|polynomial|sequence|series|graph|relation|object)\b.*\b(whose|that|which|with)\b|such that|satisfying|if and only if)\b", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\b(is defined as|is called .* if\b|is an? equation|is (differentiable|continuous|integrable|analytic|invertible|measurable|convex|compact|connected) if\b|is an? (function|mapping|number|natural number|integer|set|space|matrix|polynomial|sequence|series|graph|relation|object|shape|expression|rectangular array|curve|line|angle|point|subset|tuple|pair|triple)\b.*\b(whose|that|which|with|consisting|of the form|in a|on a)\b|is the (number zero|set of|collection of|graph of|one-dimensional)|consisting of all points|such that|satisfying|if and only if)\b", RegexOptions.IgnoreCase)]
     private static partial Regex PropertyDefinitionTextRegex();
+
+    [GeneratedRegex(@"\b(consequences?|relaxed|weakened|compass and straightedge|straightedge and compass|geometric construction|proof by construction|constructive proof|converse of|decomposition of|equational axioms|existential axioms|non-equational axioms|independence of|logical axioms|non-logical axioms)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex ExcludedDefinitionHeadingRegex();
 
     [GeneratedRegex(@"(?<=[.!?])\s+(?=[A-Z])")]
     private static partial Regex SentenceSplitRegex();

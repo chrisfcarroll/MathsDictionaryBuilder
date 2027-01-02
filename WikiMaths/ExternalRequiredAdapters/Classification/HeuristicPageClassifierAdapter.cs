@@ -288,6 +288,11 @@ public sealed partial class HeuristicPageClassifierAdapter : IPageClassifier
 
     private static bool IsNamedMathsTheorem(string title, string shortDesc, string opening, List<string> categories)
     {
+        if (CanonicalAxiomatisedStructureTitles.Contains(title) || StructureTitleRegex().IsMatch(title))
+        {
+            return false;
+        }
+
         if (NamedTheoremTitleRegex().IsMatch(title) || TheoremLeadRegex().IsMatch(opening) || TheoremShortDescRegex().IsMatch(shortDesc))
         {
             return true;

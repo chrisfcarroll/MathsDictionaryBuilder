@@ -355,6 +355,8 @@ public sealed class MathsTermExtractorTests
     [InlineData("Universal property", "The tensor product satisfies a universal property unique up to unique isomorphism.", false, DefinitionKind.ByUniversalProperty)]
     [InlineData("Recursive definition", "The factorial is defined recursively with base case 0! = 1.", false, DefinitionKind.ByRecursion)]
     [InlineData("Set-theoretic construction", "Each natural number is constructed as the set of smaller natural numbers using von Neumann ordinals.", false, DefinitionKind.ByConstruction)]
+    [InlineData("Dedekind cuts", "A real number can be constructed via Dedekind cuts of rational numbers.", false, DefinitionKind.ByConstruction)]
+    [InlineData("Dedekind completeness", "Every nonempty subset of real numbers bounded above has a least upper bound.", false, DefinitionKind.ByAxiomatisation)]
     [InlineData("Alternative definition", "A field can equivalently be defined as a commutative division ring.", false, DefinitionKind.ByEquivalence)]
     [InlineData("Definition via open sets", "A topological space is an ordered pair (X, τ) satisfying the open-set axioms.", true, DefinitionKind.ByAxiomatisation)]
     [InlineData("Definition", "A function is differentiable if its derivative exists at every point in its domain.", false, DefinitionKind.ByProperty)]
@@ -375,14 +377,17 @@ public sealed class MathsTermExtractorTests
         var natural = _extractor.Extract(_fixtures.GetRequiredFixture("Natural number"), ["Number theory"], kind: TermKind.AxiomatisedStructure);
         Assert.True(natural.Definitions.Count >= 3, $"Expected >=3 definitions for Natural number, got {natural.Definitions.Count}");
         Assert.Contains(natural.Definitions, d => d.Kind == DefinitionKind.Informal);
-        Assert.Contains(natural.Definitions, d => d.Kind == DefinitionKind.ByAxiomatisation);
-        Assert.Contains(natural.Definitions, d => d.Kind == DefinitionKind.ByConstruction);
+        Assert.Contains(natural.Definitions, d => d.Kind == DefinitionKind.ByAxiomatisation && d.Axioms.Count >= 5);
+        Assert.Contains(natural.Definitions, d => d.Kind == DefinitionKind.ByConstruction && d.Axioms.Count == 0);
+        Assert.DoesNotContain(natural.Definitions, d => d.PlainText.StartsWith("Formal definitions take", StringComparison.OrdinalIgnoreCase));
 
         var field = _extractor.Extract(_fixtures.GetRequiredFixture("Field (mathematics)"), ["Algebra"], kind: TermKind.AxiomatisedStructure);
         Assert.True(field.Definitions.Count >= 3, $"Expected >=3 definitions for Field, got {field.Definitions.Count}");
         Assert.Contains(field.Definitions, d => d.Kind == DefinitionKind.Informal);
         Assert.Contains(field.Definitions, d => d.Kind == DefinitionKind.ByAxiomatisation);
         Assert.Contains(field.Definitions, d => d.Kind == DefinitionKind.ByEquivalence);
+        Assert.DoesNotContain(field.Definitions, d => string.Equals(d.SourceSection, "Consequences of the definition", StringComparison.OrdinalIgnoreCase));
+        Assert.Single(field.Definitions, d => string.Equals(d.SourceSection, "Classic definition", StringComparison.OrdinalIgnoreCase) || string.Equals(d.SourceSection, "Definition", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]

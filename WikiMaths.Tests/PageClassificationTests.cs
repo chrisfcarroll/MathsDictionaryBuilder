@@ -114,7 +114,7 @@ public sealed class PageClassificationTests
     [Theory]
     [InlineData("Al-Jabr", "<div class=\"shortdescription\">Arabic mathematical treatise on algebra</div><p><i>Al-Kitab al-Mukhtasar fi Hisab al-Jabr wal-Muqabalah</i> is an Arabic mathematical treatise on algebra written by Muhammad ibn Musa al-Khwarizmi.</p>", "History_of_algebra|Mathematics_books", PageKind.Publication)]
     [InlineData("Formula", "<div class=\"shortdescription\">Mathematical expression in symbols</div><p>In science, a formula is a concise way of expressing information symbolically, as in a mathematical formula.</p>", "Mathematical_notation", PageKind.InformalMathsObject)]
-    [InlineData("Parallel postulate", "<div class=\"shortdescription\">Fifth postulate in Euclidean geometry</div><p>In geometry, the parallel postulate is the fifth postulate in Euclid's Elements.</p>", "Euclidean_geometry|History_of_geometry", PageKind.AxiomatisedStructure)]
+    [InlineData("Parallel postulate", "<div class=\"shortdescription\">Fifth postulate in Euclidean geometry</div><p>In geometry, the parallel postulate is the fifth postulate in Euclid's Elements. It states that if a line segment intersects two straight lines forming two interior angles on the same side that are less than two right angles, then the two lines meet.</p>", "Euclidean_geometry|History_of_geometry", PageKind.AxiomatisedStructure)]
     [InlineData("Convex optimization", "<div class=\"shortdescription\">Subfield of mathematical optimization</div><p>Convex optimization is a subfield of mathematical optimization that studies the problem of minimizing convex functions over convex sets.</p>", "Convex_optimization|Mathematical_optimization", PageKind.Area)]
     [InlineData("Scheme (mathematics)", "<div class=\"shortdescription\">Mathematical structure in algebraic geometry</div><p>In algebraic geometry, a scheme is a mathematical structure that enlarges the notion of algebraic variety in several ways. Formally, a scheme is a locally ringed space that admits a covering by open sets isomorphic to affine schemes.</p>", "Scheme_theory|Algebraic_geometry", PageKind.DefinedMathsObject)]
     [InlineData("Differentiable function", "<div class=\"shortdescription\">Function whose derivative exists</div><p>In calculus, a differentiable function of one real variable is a function whose derivative exists at each point in its domain.</p>", "Differential_calculus|Types_of_functions", PageKind.DefinedMathsObject)]
@@ -141,13 +141,13 @@ public sealed class PageClassificationTests
     }
 
     [Fact]
-    public void DomainEntityExtractor_Person_DropsLegacySeeAlsoAsteroidsAndCraters()
+    public void DomainEntityExtractor_Person_DropsLegacySeeAlsoAsteroidsCratersAndBiographicalNames()
     {
         var html = """
             <div class="mw-parser-output">
-              <p><b>Euclid</b> was an ancient Greek mathematician active in <a href="/wiki/Alexandria" title="Alexandria">Alexandria</a>.</p>
+              <p><b>Euclid</b> was an ancient Greek mathematician active in <a href="/wiki/Alexandria" title="Alexandria">Alexandria</a> who influenced <a href="/wiki/Apollonius_of_Perga" title="Apollonius of Perga">Apollonius of Perga</a> and <a href="/wiki/Albert_Einstein" title="Albert Einstein">Albert Einstein</a>.</p>
               <div class="mw-heading mw-heading2"><h2 id="Works">Works</h2></div>
-              <p>He wrote <a href="/wiki/Euclid%27s_Elements" title="Euclid's Elements">Elements</a> on <a href="/wiki/Euclidean_geometry" title="Euclidean geometry">Euclidean geometry</a> and <a href="/wiki/Number_theory" title="Number theory">number theory</a>.</p>
+              <p>He wrote <a href="/wiki/Euclid%27s_Elements" title="Euclid's Elements">Elements</a> on <a href="/wiki/Euclidean_geometry" title="Euclidean geometry">Euclidean geometry</a> and <a href="/wiki/Number_theory" title="Number theory">number theory</a>, later studied by <a href="/wiki/Adrien-Marie_Legendre" title="Adrien-Marie Legendre">Legendre</a> in <a href="/wiki/Paris" title="Paris">Paris</a>.</p>
               <div class="mw-heading mw-heading2"><h2 id="Legacy">Legacy</h2></div>
               <p>The asteroid <a href="/wiki/4354_Euclides" title="4354 Euclides">4354 Euclides</a>, <a href="/wiki/Euclides_(crater)" title="Euclides (crater)">Euclides (crater)</a> on the <a href="/wiki/Moon" title="Moon">Moon</a>, and <a href="/wiki/2002_Euler" title="2002 Euler">2002 Euler</a> are named after mathematicians.</p>
               <div class="mw-heading mw-heading2"><h2 id="See_also">See also</h2></div>
@@ -168,17 +168,22 @@ public sealed class PageClassificationTests
                 new WikipediaSection(3, 1, 2, "3", "See also", "See_also")
             ],
             Categories: ["Ancient Greek mathematicians"],
-            InternalLinks: ["Euclid's Elements", "Euclidean geometry", "Number theory", "4354 Euclides", "Euclides (crater)", "Moon"]);
+            InternalLinks: ["Euclid's Elements", "Euclidean geometry", "Number theory", "4354 Euclides", "Euclides (crater)", "Moon", "Albert Einstein", "Adrien-Marie Legendre", "Apollonius of Perga", "Paris"]);
 
         var person = new DomainEntityExtractor(new MathsTermClassifier()).ExtractPerson(page);
 
         Assert.Contains("Euclid's Elements", person.RelatedDomainTitles);
         Assert.Contains("Euclidean geometry", person.RelatedDomainTitles);
+        Assert.Contains("Number theory", person.RelatedDomainTitles);
         Assert.DoesNotContain("4354 Euclides", person.RelatedDomainTitles);
         Assert.DoesNotContain("2002 Euler", person.RelatedDomainTitles);
         Assert.DoesNotContain("Euclides (crater)", person.RelatedDomainTitles);
         Assert.DoesNotContain("Desargues (crater)", person.RelatedDomainTitles);
         Assert.DoesNotContain("Moon", person.RelatedDomainTitles);
+        Assert.DoesNotContain("Albert Einstein", person.RelatedDomainTitles);
+        Assert.DoesNotContain("Adrien-Marie Legendre", person.RelatedDomainTitles);
+        Assert.DoesNotContain("Apollonius of Perga", person.RelatedDomainTitles);
+        Assert.DoesNotContain("Paris", person.RelatedDomainTitles);
     }
 
     [Fact]
